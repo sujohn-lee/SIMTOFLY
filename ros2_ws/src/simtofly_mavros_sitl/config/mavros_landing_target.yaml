@@ -1,8 +1,8 @@
-/**:
+# MAVROS 2 creates landing_target as a separate plugin node. Scope parameters
+# to that node (same pattern used by mavros_tf.yaml for local_position).
+# Raw LandingTarget input is selected only when listen_lt=true and tf.listen=false.
+/**/landing_target:
   ros__parameters:
-    # MAVROS 2.17.0 only subscribes to ~/landing_target/raw when listen_lt is true.
-    # BODY_FRD input is converted internally from base_link FLU to aircraft FRD.
-    landing_target:
-      listen_lt: true
-      mav_frame: "BODY_FRD"
-      land_target_type: "VISION_FIDUCIAL"
+    listen_lt: true
+    land_target_type: "VISION_FIDUCIAL"
+    tf.listen: false
