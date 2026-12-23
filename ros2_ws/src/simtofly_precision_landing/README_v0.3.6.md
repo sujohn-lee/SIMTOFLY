@@ -13,23 +13,30 @@ source timestamp. A pair is consumed once. Unmatched messages expire using
 a monotonic wall clock so cache cleanup continues while Gazebo /clock is paused.
 
 Only valid, fresh, TRACKING, ArUco guidance with sufficient quality and a
-position consistent with PoseStamped is accepted.
+position consistent with PoseStamped is accepted. Pose and Guidance are
+published by the same accepted tracking event, preserving 1:1 timestamps.
 
-## Coordinate convention
+## Coordinate convention — important
 
-Input frame is configured as `base_link` (ROS FLU: forward, left, up).
-The bridge explicitly re-expresses position and orientation in BODY_FRD
-(forward, right, down) and sets `LandingTarget.frame = MAV_FRAME_BODY_FRD`.
-This conversion assumes the configured target coordinates are relative to the
-vehicle body origin and that base_link axes are aligned with vehicle FLU axes.
-Verify that assumption against the URDF/TF tree and ArduPilot SITL before
-enabling publication. A frame-id rename is not a physical TF transform.
+The input PoseStamped frame is `base_link` in ROS FLU convention
+(forward, left, up). The bridge preserves these coordinates in the raw
+LandingTarget message and sets `frame = 12` (MAV_FRAME_BODY_FRD).
+
+This is intentional: MAVROS 2.17's `landing_target.cpp` raw callback
+(`landtarget_cb`) handles BODY_FRD by calling
+`ftf::transform_frame_baselink_aircraft()` and
+`ftf::transform_orientation_baselink_aircraft()`. Therefore MAVROS performs
+the FLU-to-aircraft-FRD conversion. The bridge MUST NOT pre-convert the
+position or orientation; doing so would double-transform the target.
+
+This behavior was checked against the MAVROS ROS 2 source. Verify the
+installed binary is the matching 2.17.0 implementation before runtime use.
 
 ## MAVROS 2 raw input
 
-MAVROS Landing Target is a separate plugin node. The config therefore scopes
-parameters to `/**/landing_target`. `listen_lt: true` enables the raw
-`~/raw` subscriber; `tf.listen: false` ensures the plugin uses that topic
+MAVROS Landing Target is a separate plugin node. The config scopes parameters
+to `/**/landing_target`. `listen_lt: true` creates the raw `~/raw`
+subscriber; `tf.listen: false` prevents selecting an additional TF input
 path. The launch file loads this config after the default AP config.
 
 ## Safety
