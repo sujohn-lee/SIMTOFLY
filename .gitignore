@@ -1,0 +1,26 @@
+# ROS 2
+**/build/
+**/install/
+**/log/
+
+# Python
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# IDE
+.vscode/
+.idea/
+
+# Runtime logs
+*.log
+.sitl_logs/
+
+# ROS bags
+*.db3
+*.mcap
+
+# Temporary files
+*.tmp
+*.bak
+*~

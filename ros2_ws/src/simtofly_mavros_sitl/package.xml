@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>simtofly_mavros_sitl</name>
+  <version>1.0.0</version>
+  <description>MAVROS configuration package for ArduPilot SITL simulation. Works with ArduCopter software-in-the-loop simulation.</description>
+  <maintainer email="phantrungtien1034@gmail.com">phantrungtien</maintainer>
+  <license>Apache-2.0</license>
+
+  <url type="website">https://github.com/phantrungtien/ros2-ardupilot-sitl-hardware</url>
+  <url type="repository">https://github.com/phantrungtien/ros2-ardupilot-sitl-hardware</url>
+  <url type="bugtracker">https://github.com/phantrungtien/ros2-ardupilot-sitl-hardware/issues</url>
+
+  <author email="phantrungtien1034@gmail.com">phantrungtien</author>
+
+  <!-- Runtime dependencies -->
+  <depend>mavros_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <!-- gates_mission.launch.py brings up the whole stack, so it needs the packages
+       it runs nodes from and the static_transform_publisher it publishes the
+       camera extrinsic with. -->
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>simtofly_vision</exec_depend>
+
+  <!-- Test dependencies -->
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

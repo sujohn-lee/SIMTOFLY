@@ -1,0 +1,75 @@
+<?xml version="1.0"?>
+<robot name="iris_with_gimbal">
+  <!-- Initial ROS description draft based on ArduPilot iris_with_gimbal.
+       Verify all origins/axes against the checked-out upstream SDF before flight use.
+       Sensor mounts beyond the stock gimbal camera are explicitly placeholders. -->
+
+  <link name="base_link"/>
+  <link name="imu_link"/>
+  <joint name="imu_mount_joint" type="fixed">
+    <parent link="base_link"/><child link="imu_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <link name="imu_sensor_frame"/>
+  <joint name="imu_sensor_frame_joint" type="fixed">
+    <parent link="imu_link"/>
+    <child link="imu_sensor_frame"/>
+    <origin xyz="0 0 0" rpy="3.14159265359 0 0"/>
+  </joint>
+
+  <link name="rotor_0"/><link name="rotor_1"/><link name="rotor_2"/><link name="rotor_3"/>
+  <joint name="rotor_0_joint" type="continuous"><parent link="base_link"/><child link="rotor_0"/><origin xyz="0.13 -0.22 0.023"/><axis xyz="0 0 1"/></joint>
+  <joint name="rotor_1_joint" type="continuous"><parent link="base_link"/><child link="rotor_1"/><origin xyz="-0.13 0.20 0.023"/><axis xyz="0 0 1"/></joint>
+  <joint name="rotor_2_joint" type="continuous"><parent link="base_link"/><child link="rotor_2"/><origin xyz="0.13 0.22 0.023"/><axis xyz="0 0 1"/></joint>
+  <joint name="rotor_3_joint" type="continuous"><parent link="base_link"/><child link="rotor_3"/><origin xyz="-0.13 -0.20 0.023"/><axis xyz="0 0 1"/></joint>
+
+  <link name="gimbal_base_link"/>
+  <joint name="gimbal_mount_joint" type="fixed">
+    <parent link="base_link"/><child link="gimbal_base_link"/>
+    <!-- Composite nominal mount translation; rotation still requires upstream pose-graph verification. -->
+    <origin xyz="0.18 -0.01 -0.124923" rpy="1.57079632679 0 1.57079632679"/>
+  </joint>
+
+  <link name="gimbal_yaw_link"/>
+  <joint name="gimbal_yaw_joint" type="revolute">
+    <parent link="gimbal_base_link"/><child link="gimbal_yaw_link"/>
+    <origin xyz="0.0105 0.065 -0.002" rpy="0 0 0"/><axis xyz="0 1 0"/>
+    <limit lower="-3.1415926" upper="3.1415926" effort="10" velocity="3"/>
+  </joint>
+
+  <link name="gimbal_roll_link"/>
+  <joint name="gimbal_roll_joint" type="revolute">
+    <parent link="gimbal_yaw_link"/><child link="gimbal_roll_link"/>
+    <origin xyz="0.0099 0.002 -0.05" rpy="0 0 0"/><axis xyz="0 0 1"/>
+    <limit lower="-3.1415926" upper="3.1415926" effort="10" velocity="3"/>
+  </joint>
+
+  <link name="pitch_link"/>
+  <joint name="gimbal_pitch_joint" type="revolute">
+    <parent link="gimbal_roll_link"/><child link="pitch_link"/>
+    <origin xyz="0.045 0.0021 0.0199" rpy="0 0 0"/><axis xyz="1 0 0"/>
+    <limit lower="-3.1415926" upper="3.1415926" effort="10" velocity="3"/>
+  </joint>
+
+  <link name="camera_link"/>
+  <joint name="camera_mount_joint" type="fixed">
+    <parent link="pitch_link"/><child link="camera_link"/>
+    <origin xyz="0 0 0" rpy="-1.57079632679 -1.57079632679 0"/>
+  </joint>
+  <link name="camera_optical_frame"/>
+  <joint name="camera_optical_joint" type="fixed">
+    <parent link="camera_link"/><child link="camera_optical_frame"/>
+    <origin xyz="0 0 0" rpy="-1.57079632679 0 -1.57079632679"/>
+  </joint>
+
+  <!-- Placeholder sensors: replace xyz/rpy with measured extrinsics. -->
+  <link name="thermal_camera_link"/><joint name="thermal_camera_mount_joint" type="fixed"><parent link="pitch_link"/><child link="thermal_camera_link"/><origin xyz="0 0 0" rpy="0 0 0"/></joint>
+  <link name="thermal_optical_frame"/><joint name="thermal_optical_joint" type="fixed"><parent link="thermal_camera_link"/><child link="thermal_optical_frame"/><origin xyz="0 0 0" rpy="-1.57079632679 0 -1.57079632679"/></joint>
+
+  <link name="realsense_link"/><joint name="realsense_mount_joint" type="fixed"><parent link="base_link"/><child link="realsense_link"/><origin xyz="0.20 0 0.02" rpy="0 0 0"/></joint>
+  <link name="realsense_color_optical_frame"/><joint name="realsense_color_optical_joint" type="fixed"><parent link="realsense_link"/><child link="realsense_color_optical_frame"/><origin xyz="0 0 0" rpy="-1.57079632679 0 -1.57079632679"/></joint>
+  <link name="realsense_depth_optical_frame"/><joint name="realsense_depth_optical_joint" type="fixed"><parent link="realsense_link"/><child link="realsense_depth_optical_frame"/><origin xyz="0 0 0" rpy="-1.57079632679 0 -1.57079632679"/></joint>
+
+  <link name="lidar_link"/><joint name="lidar_mount_joint" type="fixed"><parent link="base_link"/><child link="lidar_link"/><origin xyz="0 0 0.12" rpy="0 0 0"/></joint>
+</robot>

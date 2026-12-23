@@ -1,0 +1,58 @@
+# Materials for lattice-transmission-tower.obj
+
+newmtl Galv
+Kd 0.6196 0.6431 0.6588
+Ka 0 0 0
+Ks 0.5 0.5 0.5
+Ns 302.5
+Pr 0.45
+Pm 0.8
+illum 2
+
+newmtl Aluminium
+Kd 0.8039 0.8196 0.8314
+Ka 0 0 0
+Ks 0.5 0.5 0.5
+Ns 490
+Pr 0.3
+Pm 1
+illum 2
+
+newmtl Conductor
+Kd 0.7059 0.7216 0.7333
+Ka 0 0 0
+Ks 0.5 0.5 0.5
+Ns 360
+Pr 0.4
+Pm 0.9
+illum 2
+
+newmtl Glass_Green
+Kd 0.2471 0.549 0.4549
+Ka 0 0 0
+Ks 0.5 0.5 0.5
+Ns 883.6
+Pr 0.06
+Pm 0.1
+illum 2
+
+newmtl Concrete
+Kd 1 1 1
+Ka 0 0 0
+Ks 0.5 0.5 0.5
+Ns 10
+Pr 0.9
+Pm 0
+illum 2
+map_Kd lattice-transmission-tower-concrete.jpg
+map_Bump -bm 1 lattice-transmission-tower-concrete_normal.jpg
+
+newmtl Warning
+Kd 1 1 1
+Ka 0 0 0
+Ks 0.5 0.5 0.5
+Ns 250
+Pr 0.5
+Pm 0
+illum 2
+map_Kd lattice-transmission-tower-warn.jpg
