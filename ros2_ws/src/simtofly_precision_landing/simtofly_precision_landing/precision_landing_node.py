@@ -72,6 +72,8 @@ class PrecisionLandingNode(Node):
             "target_track_max_innovation_m": 1.0,
             "target_track_max_gap_sec": 0.50,
             "target_track_loss_timeout_sec": 0.35,
+            "min_flow_pose_quality": 0.65,
+            "max_flow_reprojection_error_px": 1.5,
             "target_track_pose_topic": "/simtofly/target_tracking/pose",
             "target_track_velocity_topic": "/simtofly/target_tracking/velocity",
             "target_track_status_topic": "/simtofly/target_tracking/status",
@@ -357,9 +359,13 @@ class PrecisionLandingNode(Node):
             elif decision.state in (SafetyState.INVALID, SafetyState.LOST):
                 self.stats["tracking_invalid"] += 1
 
-            # Strict source gate: only a fresh, actual ArUco detection can create PnP/TF work.
-            if (observation.source == TrackingSource.ARUCO and observation.valid
-                    and decision.state == SafetyState.VALID):
+            # Flow can maintain a 3-D estimate only as DEGRADED; it never validates guidance.
+            aruco_ok = (observation.source == TrackingSource.ARUCO
+                        and decision.state == SafetyState.VALID)
+            flow_ok = (observation.source == TrackingSource.OPTICAL_FLOW
+                       and decision.state == SafetyState.DEGRADED
+                       and observation.quality >= float(self.get_parameter("min_flow_pose_quality").value))
+            if observation.valid and (aruco_ok or flow_ok):
                 self.create_pnp_pending(observation, info, stamp_ns, image.header.stamp)
 
         self.process_tf_pending()
@@ -372,6 +378,11 @@ class PrecisionLandingNode(Node):
             self.stats["pnp_rejected"] += 1
             self.get_logger().debug(f"PnP rejected: {estimate.reason}")
             return
+        if (observation.source == TrackingSource.OPTICAL_FLOW
+                and estimate.reprojection_error_px > float(self.get_parameter("max_flow_reprojection_error_px").value)):
+            self.stats["pnp_rejected"] += 1
+            self.get_logger().debug(f"Flow PnP rejected: reprojection error {estimate.reprojection_error_px:.2f}px")
+            return
         self.stats["pnp_valid"] += 1
         item = {
             "stamp_ns": int(stamp_ns),
@@ -379,6 +390,8 @@ class PrecisionLandingNode(Node):
             "arrival_monotonic_ns": time.monotonic_ns(),
             "position": tuple(float(v) for v in estimate.tvec.reshape(3)),
             "reprojection_error_px": float(estimate.reprojection_error_px),
+            "source": observation.source.value,
+            "quality": float(observation.quality),
         }
         if len(self.tf_pending_queue) == self.tf_pending_queue.maxlen:
             self.tf_pending_queue.popleft()
@@ -431,7 +444,8 @@ class PrecisionLandingNode(Node):
                 continue
             self.stats["tf_valid"] += 1
             if self.target_tracking_enabled:
-                estimate = self.target_tracker.update(position, item["stamp_ns"])
+                estimate = self.target_tracker.update(position, item["stamp_ns"],
+                    source=item["source"], quality=item["quality"])
                 if estimate is None:
                     self.stats["target_track_rejected_time"] += 1
                 elif estimate.measurement_accepted:
@@ -493,6 +507,8 @@ class PrecisionLandingNode(Node):
         msg.target_position.x, msg.target_position.y, msg.target_position.z = snapshot.position
         msg.target_velocity.x, msg.target_velocity.y, msg.target_velocity.z = snapshot.velocity
         msg.rejection_reason = snapshot.rejection_reason
+        msg.measurement_source = snapshot.measurement_source
+        msg.measurement_quality = snapshot.measurement_quality
         self.landing_guidance_pub.publish(msg)
         self.publish_target_track_status()
 
