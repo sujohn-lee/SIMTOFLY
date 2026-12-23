@@ -6,6 +6,7 @@ import rclpy
 from geometry_msgs.msg import PoseStamped
 from mavros_msgs.msg import LandingTarget
 from rclpy.node import Node
+from rclpy.clock import Clock, ClockType
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 from simtofly_precision_landing_msgs.msg import LandingGuidance
 
@@ -72,7 +73,9 @@ class LandingTargetBridge(Node):
             LandingGuidance, str(p("guidance_topic")), self.on_guidance, qos)
 
         # Run cache expiry independently of simulated ROS time.
-        self.expiry_timer = self.create_timer(0.05, self.expire_unmatched)
+        self._steady_clock = Clock(clock_type=ClockType.STEADY_TIME)
+        self.expiry_timer = self.create_timer(
+            0.05, self.expire_unmatched, clock=self._steady_clock)
         self.diagnostics_timer = self.create_timer(
             float(p("diagnostics_period_sec")), self.report)
         self.get_logger().info(
