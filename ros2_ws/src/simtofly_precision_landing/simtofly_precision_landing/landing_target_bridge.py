@@ -9,7 +9,7 @@ from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 from simtofly_precision_landing_msgs.msg import LandingGuidance
 
-from .coordinate_frames import flu_to_frd_pose
+from .coordinate_frames import prepare_mavros_body_frd_raw_pose
 
 
 class LandingTargetBridge(Node):
@@ -138,21 +138,22 @@ class LandingTargetBridge(Node):
             return
 
         try:
-            position, orientation = flu_to_frd_pose(
+            position, orientation = prepare_mavros_body_frd_raw_pose(
                 (pose.pose.position.x, pose.pose.position.y, pose.pose.position.z),
                 (pose.pose.orientation.x, pose.pose.orientation.y,
                  pose.pose.orientation.z, pose.pose.orientation.w),
             )
         except ValueError as exc:
             self.stats["rejected"] += 1
-            self.get_logger().warning("LandingTarget coordinate conversion rejected: %s" % exc)
+            self.get_logger().warning("LandingTarget input pose rejected: %s" % exc)
             return
 
         out = LandingTarget()
+        # Raw BODY_FRD input is supplied in ROS base_link FLU convention;
+        # MAVROS 2.17's landtarget_cb performs base_link -> aircraft FRD.
         out.header = pose.header
-        out.header.frame_id = "base_link_frd"
         out.target_num = int(self.get_parameter("target_num").value)
-        out.frame = LandingTarget.MAV_FRAME_BODY_FRD
+        out.frame = 12  # MAV_FRAME_BODY_FRD; MAVROS transforms the raw pose internally.
         out.type = LandingTarget.VISION_FIDUCIAL
         out.pose.position.x, out.pose.position.y, out.pose.position.z = position
         (out.pose.orientation.x, out.pose.orientation.y,
