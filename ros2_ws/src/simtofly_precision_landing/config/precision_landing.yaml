@@ -48,6 +48,7 @@ simtofly_precision_landing:
     guidance_max_measurement_age_sec: 0.15
     guidance_future_stamp_tolerance_sec: 0.03
     diagnostics_period_sec: 2.0
+
 simtofly_gimbal_joint_state_adapter:
   ros__parameters:
     use_sim_time: true
@@ -72,4 +73,6 @@ simtofly_landing_target_bridge:
     min_measurement_quality: 0.65
     max_pose_guidance_position_delta_m: 0.03
     max_guidance_age_delta_sec: 0.05
+    pair_timeout_sec: 0.25
+    pair_cache_size: 30
     diagnostics_period_sec: 2.0
