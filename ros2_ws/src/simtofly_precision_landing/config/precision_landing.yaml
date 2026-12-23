@@ -45,7 +45,6 @@ simtofly_precision_landing:
     target_track_velocity_topic: "/simtofly/target_tracking/velocity"
     target_track_status_topic: "/simtofly/target_tracking/status"
     landing_guidance_topic: "/simtofly/landing_guidance"
-    guidance_update_period_sec: 0.02
     guidance_max_measurement_age_sec: 0.15
     guidance_future_stamp_tolerance_sec: 0.03
     diagnostics_period_sec: 2.0
@@ -57,3 +56,20 @@ simtofly_gimbal_joint_state_adapter:
     input_names: ["yaw_joint", "roll_joint", "pitch_joint"]
     output_names: ["gimbal_yaw_joint", "gimbal_roll_joint", "gimbal_pitch_joint"]
     queue_depth: 50
+
+simtofly_landing_target_bridge:
+  ros__parameters:
+    use_sim_time: true
+    pose_topic: "/simtofly/target_tracking/pose"
+    guidance_topic: "/simtofly/landing_guidance"
+    output_topic: "/mavros/landing_target/raw"
+    expected_frame_id: "base_link"
+    target_num: 0
+    mavlink_frame: 12
+    publish_enabled: false
+    max_measurement_age_sec: 0.15
+    future_stamp_tolerance_sec: 0.03
+    min_measurement_quality: 0.65
+    max_pose_guidance_position_delta_m: 0.03
+    max_guidance_age_delta_sec: 0.05
+    diagnostics_period_sec: 2.0

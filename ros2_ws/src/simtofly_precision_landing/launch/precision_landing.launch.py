@@ -20,4 +20,7 @@ def generate_launch_description():
         Node(package="simtofly_precision_landing", executable="precision_landing_node",
              name="simtofly_precision_landing", output="screen",
              parameters=[params_file, {"use_sim_time": use_sim_time}]),
+        Node(package="simtofly_precision_landing", executable="landing_target_bridge",
+             name="simtofly_landing_target_bridge", output="screen",
+             parameters=[params_file, {"use_sim_time": use_sim_time}]),
     ])

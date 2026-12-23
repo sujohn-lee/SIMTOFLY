@@ -55,6 +55,9 @@ def generate_launch_description():
     tf_config = os.path.join(
         get_package_share_directory('simtofly_mavros_sitl'),
         'config', 'mavros_tf.yaml')
+    landing_target_config = os.path.join(
+        get_package_share_directory('simtofly_mavros_sitl'),
+        'config', 'mavros_landing_target.yaml')
 
     return LaunchDescription([
         DeclareLaunchArgument(
@@ -75,6 +78,7 @@ def generate_launch_description():
             parameters=[
                 pluginlists,
                 apm_config,
+                landing_target_config,
                 tf_config,
                 {
                     'fcu_url': LaunchConfiguration('fcu_url'),

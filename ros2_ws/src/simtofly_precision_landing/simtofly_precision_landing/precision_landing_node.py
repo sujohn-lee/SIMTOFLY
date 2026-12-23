@@ -78,7 +78,6 @@ class PrecisionLandingNode(Node):
             "target_track_velocity_topic": "/simtofly/target_tracking/velocity",
             "target_track_status_topic": "/simtofly/target_tracking/status",
             "landing_guidance_topic": "/simtofly/landing_guidance",
-            "guidance_update_period_sec": 0.02,
             "guidance_max_measurement_age_sec": 0.15,
             "guidance_future_stamp_tolerance_sec": 0.03,
         }
@@ -156,8 +155,6 @@ class PrecisionLandingNode(Node):
         self.clock_sub = self.create_subscription(Clock, "/clock", self.on_clock, qos_profile_sensor_data)
         self.processing_timer = self.create_timer(0.01, self.process_pending)
         self.diagnostics_timer = self.create_timer(float(p("diagnostics_period_sec")), self.report_diagnostics)
-        self.guidance_timer = self.create_timer(
-            float(p("guidance_update_period_sec")), self.publish_landing_guidance)
         self.add_on_set_parameters_callback(self.on_parameters_changed)
         self.get_logger().info("Precision landing perception initialized; LandingTarget publication remains disabled.")
 
@@ -469,6 +466,8 @@ class PrecisionLandingNode(Node):
         pose.pose.position.x, pose.pose.position.y, pose.pose.position.z = estimate.position
         pose.pose.orientation.w = 1.0
         self.target_track_pose_pub.publish(pose)
+        # Emit Guidance once for this accepted Pose event, with the same source timestamp.
+        self.publish_landing_guidance(estimate)
 
         velocity = TwistStamped()
         velocity.header = pose.header
@@ -481,12 +480,11 @@ class PrecisionLandingNode(Node):
         msg.data = self.target_tracker.status.value
         self.target_track_status_pub.publish(msg)
 
-    def publish_landing_guidance(self):
-        """Publish one atomic, freshness-checked guidance sample at a fixed rate."""
+    def publish_landing_guidance(self, estimate):
+        """Publish exactly one Guidance sample for the accepted Pose event."""
         from .landing_guidance_interface import evaluate_guidance, status_to_code
 
         now_ns = self.now_ns()
-        estimate = self.target_tracker.check_timeout(now_ns) if self.target_tracking_enabled else None
         snapshot = evaluate_guidance(
             estimate=estimate,
             status=self.target_tracker.status,
@@ -510,7 +508,6 @@ class PrecisionLandingNode(Node):
         msg.measurement_source = snapshot.measurement_source
         msg.measurement_quality = snapshot.measurement_quality
         self.landing_guidance_pub.publish(msg)
-        self.publish_target_track_status()
 
     def report_diagnostics(self):
         queue_text = (f"image_q={len(self.synchronizer.images)} "
