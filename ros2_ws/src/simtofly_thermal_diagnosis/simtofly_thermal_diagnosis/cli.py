@@ -20,10 +20,13 @@ def main():
     pipeline=ThermalDiagnosisPipeline(args.hotspot_threshold,args.min_area,
                                       args.warning_delta,args.critical_delta)
     analysis=pipeline.process(frame)
-    paths=write_report(analysis,args.output)
+    output_dir=Path(args.output).expanduser()
+    output_dir.mkdir(parents=True,exist_ok=True)
+    paths=write_report(analysis,output_dir)
     image=render_thermal(frame.temperature_c,analysis.hotspots)
-    image_path=Path(args.output)/"thermal_heatmap.png"
-    cv2.imwrite(str(image_path),cv2.cvtColor(image,cv2.COLOR_RGB2BGR))
+    image_path=output_dir/"thermal_heatmap.png"
+    if not cv2.imwrite(str(image_path),cv2.cvtColor(image,cv2.COLOR_RGB2BGR)):
+        raise RuntimeError(f"Could not write heatmap: {image_path}")
     print(json.dumps({
         "statistics":analysis.statistics,"hotspot_count":len(analysis.hotspots),
         "diagnoses":[{"hotspot_id":d.hotspot_id,"severity":d.severity,
