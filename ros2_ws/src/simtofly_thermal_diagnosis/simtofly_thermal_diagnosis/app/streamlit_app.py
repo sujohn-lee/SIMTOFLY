@@ -349,7 +349,7 @@ def main():
         layout="wide",
     )
     st.title("SIMTOFLY | Power-Line Thermal Diagnosis")
-    st.caption("v1.1.0 · Independent RGB + TC001 thermal monitoring")
+    st.caption("v1.0.0 · Live independent RGB + TC001 thermal monitoring")
 
     with st.sidebar:
         st.header("Input mode")
