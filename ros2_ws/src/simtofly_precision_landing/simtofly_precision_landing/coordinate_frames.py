@@ -19,6 +19,18 @@ def prepare_mavros_body_frd_raw_pose(position, quaternion):
     norm = math.sqrt(sum(value * value for value in quaternion))
     if norm < 1e-9:
         raise ValueError("quaternion norm is zero")
-    # Deliberately preserve FLU values. MAVROS converts them for BODY_FRD.
     quaternion = tuple(value / norm for value in quaternion)
     return position, quaternion
+
+
+def compute_target_distance(position):
+    """Return Euclidean range (metres) for a vehicle-relative target position."""
+    if len(position) != 3:
+        raise ValueError("expected xyz target position")
+    xyz = tuple(float(value) for value in position)
+    if not all(math.isfinite(value) for value in xyz):
+        raise ValueError("target position contains non-finite values")
+    distance = math.hypot(*xyz)
+    if not math.isfinite(distance) or distance <= 1e-6:
+        raise ValueError("target distance must be finite and greater than zero")
+    return distance
