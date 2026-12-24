@@ -10,9 +10,9 @@ A modular thermal-image analysis package in the SIMTOFLY ROS 2 workspace.
 - Classify delta-temperature anomalies as NORMAL, WARNING, CRITICAL or UNKNOWN.
 - Export JSON/CSV reports and a PNG heatmap.
 - Optional independent RGB YOLO detection using a user-selected Ultralytics .pt model.
-- Streamlit GUI for NPY thermal input and optional RGB still-image detection.
+- Streamlit GUI with live independent RGB + TC001 thermal preview, plus offline NPY analysis and optional RGB still-image YOLO detection.
 
-RGB/thermal video synchronization, physical camera acquisition, geometric calibration, pixel registration and RGB/thermal fusion are intentionally deferred to the Gazebo SITL stage. Future adapters can be added without rewriting the thermal analysis core.
+Independent RGB and TC001 thermal camera acquisition is available in the experimental Streamlit Live Camera mode. Hardware frame synchronization, geometric calibration, pixel registration and RGB/thermal fusion remain deferred. The two live streams must not be treated as synchronized or pixel-aligned.
 
 ## Input
 Input must be a finite 2D NumPy array in Celsius. The current camera extraction convention is:
@@ -53,7 +53,16 @@ Run from the repository root:
 
     streamlit run ros2_ws/src/simtofly_thermal_diagnosis/simtofly_thermal_diagnosis/app/streamlit_app.py
 
-The GUI accepts an NPY thermal matrix and, optionally, an RGB still image plus a .pt YOLO model. It does not assume the two images share calibrated pixel coordinates.
+The GUI has two modes:
+
+- **Live Camera:** defaults to independent RGB camera `/dev/video2` and TC001 thermal camera `/dev/video0`. Click **Start cameras** to open both feeds and **Stop cameras** to release them. Device paths and requested FPS can be changed in the sidebar.
+- **Upload File:** accepts a Celsius `.npy` temperature matrix and, optionally, an RGB still image plus a `.pt` YOLO model.
+
+Live refresh uses Streamlit fragments (Streamlit 1.37 or newer). If needed, upgrade with:
+
+    python3 -m pip install --user --upgrade streamlit
+
+The RGB and thermal cameras are read independently. Their frames are not hardware-synchronized or geometrically registered.
 
 ## Threshold warning
 Defaults are hotspot threshold 28 °C, minimum area 4 pixels, warning delta 5 °C and critical delta 10 °C. These are development/demo settings only, not validated electrical safety limits. Calibrate them for camera emissivity, ambient conditions, component type and inspection standards before operational use.
@@ -108,3 +117,22 @@ This is an experimental camera adapter, not yet a ROS 2 camera node. Validate
 the camera's temperature accuracy against a suitable reference before
 operational inspection. The current 28 C hotspot threshold and anomaly limits
 remain development settings, not certified electrical safety limits.
+
+
+### Live dual-camera GUI
+
+Confirm the device mapping before starting the dashboard:
+
+    ls -l /dev/v4l/by-id/
+    v4l2-ctl -d /dev/video2 --list-formats-ext
+
+Run the GUI from the repository root after building and sourcing the ROS 2 workspace:
+
+    cd ~/SIMTOFLY
+    source /opt/ros/humble/setup.bash
+    source ~/SIMTOFLY/ros2_ws/install/setup.bash
+    streamlit run ros2_ws/src/simtofly_thermal_diagnosis/simtofly_thermal_diagnosis/app/streamlit_app.py
+
+Open http://localhost:8501, select **Live Camera**, and click **Start cameras**. The default devices are RGB `/dev/video2` and TC001 thermal `/dev/video0`.
+
+If the RGB device path differs, update it in the GUI sidebar. Ensure the user has permission to access both video devices. Stop the streams with **Stop cameras** before closing the page or using the devices in another application.
