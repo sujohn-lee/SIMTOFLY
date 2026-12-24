@@ -14,5 +14,6 @@ setup(
     license="MIT",
     entry_points={"console_scripts": [
         "thermal-diagnosis = simtofly_thermal_diagnosis.cli:main",
+        "tc001-live-test = simtofly_thermal_diagnosis.live_test:main",
     ]},
 )
