@@ -1,6 +1,7 @@
 import unittest
 
 from simtofly_precision_landing.coordinate_frames import (
+    compute_target_distance,
     prepare_mavros_body_frd_raw_pose,
 )
 
@@ -25,6 +26,23 @@ class MavrosRawFrameTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             prepare_mavros_body_frd_raw_pose(
                 (float("nan"), 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
+
+    def test_target_distance_is_three_dimensional_euclidean_range(self):
+        self.assertAlmostEqual(compute_target_distance((1.0, 2.0, -2.0)), 3.0)
+
+    def test_target_distance_rejects_zero_vector(self):
+        with self.assertRaises(ValueError):
+            compute_target_distance((0.0, 0.0, 0.0))
+
+    def test_target_distance_rejects_non_finite_values(self):
+        for value in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    compute_target_distance((value, 0.0, 1.0))
+
+    def test_target_distance_requires_xyz(self):
+        with self.assertRaises(ValueError):
+            compute_target_distance((1.0, 2.0))
 
 
 if __name__ == "__main__":
