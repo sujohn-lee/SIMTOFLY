@@ -9,7 +9,7 @@ from rclpy.node import Node
 from rclpy.clock import Clock, ClockType
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 from simtofly_precision_landing_msgs.msg import LandingGuidance
-
+from rcl_interfaces.msg import SetParametersResult
 from .coordinate_frames import (
     compute_target_distance,
     prepare_mavros_body_frd_raw_pose,
@@ -48,7 +48,9 @@ class LandingTargetBridge(Node):
             raise ValueError("pair_cache_size must be positive")
         if float(p("pair_timeout_sec")) <= 0.0:
             raise ValueError("pair_timeout_sec must be positive")
-
+        self.add_on_set_parameters_callback(
+            self.on_parameters_changed
+        )
         self.publish_enabled = bool(p("publish_enabled"))
         self.expected_frame = str(p("expected_frame_id"))
         self.max_cache = int(p("pair_cache_size"))
@@ -87,6 +89,20 @@ class LandingTargetBridge(Node):
             (str(p("pose_topic")), str(p("guidance_topic")),
              str(p("output_topic")), self.publish_enabled))
 
+
+    def on_parameters_changed(self, params):
+        for param in params:
+            if param.name == "publish_enabled":
+                if param.type_ != param.Type.BOOL:
+                    return SetParametersResult(
+                        successful=False,
+                        reason="publish_enabled must be boolean"
+                    )
+
+                self.publish_enabled = param.value
+
+        return SetParametersResult(successful=True)
+    
     @staticmethod
     def stamp_ns(stamp):
         return int(stamp.sec) * 1_000_000_000 + int(stamp.nanosec)
