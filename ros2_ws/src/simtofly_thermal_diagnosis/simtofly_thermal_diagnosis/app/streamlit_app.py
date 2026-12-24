@@ -1,14 +1,21 @@
-"""Launch with streamlit run this_file.py."""
+"""Launch with: streamlit run this_file.py."""
 from io import BytesIO
 from pathlib import Path
+import sys
 import tempfile
 import numpy as np
 import streamlit as st
-from ..detection.yolo_detector import YOLODetector
-from ..interfaces.models import ThermalFrame
-from ..pipeline import ThermalDiagnosisPipeline
-from ..processing.visualizer import render_thermal
-from ..reporting.report_writer import write_report
+
+# Make direct "streamlit run path/to/streamlit_app.py" execution import-safe.
+PACKAGE_ROOT = Path(__file__).resolve().parents[2]
+if str(PACKAGE_ROOT) not in sys.path:
+    sys.path.insert(0, str(PACKAGE_ROOT))
+
+from simtofly_thermal_diagnosis.detection.yolo_detector import YOLODetector
+from simtofly_thermal_diagnosis.interfaces.models import ThermalFrame
+from simtofly_thermal_diagnosis.pipeline import ThermalDiagnosisPipeline
+from simtofly_thermal_diagnosis.processing.visualizer import render_thermal
+from simtofly_thermal_diagnosis.reporting.report_writer import write_report
 
 def main():
     st.set_page_config(page_title="SIMTOFLY Thermal Diagnosis",layout="wide")
