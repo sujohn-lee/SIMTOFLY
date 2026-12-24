@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <package format="3">
-  <name>simtofly_precision_landing</name><version>0.3.6</version>
+  <name>simtofly_precision_landing</name><version>0.3.7</version>
   <description>Timestamp-paired precision landing tracking and MAVROS LandingTarget bridge.</description>
   <maintainer email="maintainer@example.com">SIMTOFLY</maintainer><license>Apache-2.0</license>
   <buildtool_depend>ament_python</buildtool_depend>
