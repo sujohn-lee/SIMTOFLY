@@ -10,7 +10,10 @@ from rclpy.clock import Clock, ClockType
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 from simtofly_precision_landing_msgs.msg import LandingGuidance
 
-from .coordinate_frames import prepare_mavros_body_frd_raw_pose
+from .coordinate_frames import (
+    compute_target_distance,
+    prepare_mavros_body_frd_raw_pose,
+)
 
 
 class LandingTargetBridge(Node):
@@ -146,6 +149,7 @@ class LandingTargetBridge(Node):
                 (pose.pose.orientation.x, pose.pose.orientation.y,
                  pose.pose.orientation.z, pose.pose.orientation.w),
             )
+            distance = compute_target_distance(position)
         except ValueError as exc:
             self.stats["rejected"] += 1
             self.get_logger().warning("LandingTarget input pose rejected: %s" % exc)
@@ -158,6 +162,7 @@ class LandingTargetBridge(Node):
         out.target_num = int(self.get_parameter("target_num").value)
         out.frame = 12  # MAV_FRAME_BODY_FRD; MAVROS transforms the raw pose internally.
         out.type = LandingTarget.VISION_FIDUCIAL
+        out.distance = distance
         out.pose.position.x, out.pose.position.y, out.pose.position.z = position
         (out.pose.orientation.x, out.pose.orientation.y,
          out.pose.orientation.z, out.pose.orientation.w) = orientation
