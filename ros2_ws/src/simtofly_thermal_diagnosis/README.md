@@ -57,3 +57,54 @@ The GUI accepts an NPY thermal matrix and, optionally, an RGB still image plus a
 
 ## Threshold warning
 Defaults are hotspot threshold 28 °C, minimum area 4 pixels, warning delta 5 °C and critical delta 10 °C. These are development/demo settings only, not validated electrical safety limits. Calibrate them for camera emissivity, ambient conditions, component type and inspection standards before operational use.
+
+
+## TC001 live camera acquisition (experimental)
+
+The `camera/` module adds an experimental live adapter for the TC001 stream
+verified during development on `/dev/video0`:
+
+- V4L2 format: YUYV, 640x1024, approximately 15 FPS.
+- First 640x512 section: retained as packed YUYV and converted to BGR only for preview.
+- Second 640x512 section: decoded as little-endian uint16 radiometry.
+- Temperature conversion: `raw_uint16 / 64.0 - 273.15` Celsius.
+- Repeated frames are retained and counted; they are not silently dropped.
+
+### Run a 60-frame capture test
+
+Build and source the workspace, then run:
+
+```bash
+ros2 run simtofly_thermal_diagnosis tc001-live-test \
+  --device /dev/video0 \
+  --frames 60 \
+  --save-dir ~/tc001_live_output
+```
+
+For continuous capture with optional preview windows (press q to stop):
+
+```bash
+ros2 run simtofly_thermal_diagnosis tc001-live-test \
+  --device /dev/video0 \
+  --frames 0 \
+  --display \
+  --save-dir ~/tc001_live_output
+```
+
+The command saves the latest temperature matrix, raw uint16 thermal plane and
+visible preview image. The thermal preview uses per-frame relative color
+normalization; it is for visualization, not calibrated temperature coloring.
+
+### Important capture limitation
+
+The live adapter requests raw YUYV from OpenCV's V4L2 backend with
+`CAP_PROP_CONVERT_RGB=0` and validates the returned array shape. Some OpenCV
+builds ignore this property and return a converted 3-channel image. In that
+case the adapter deliberately stops with an explanatory error rather than
+decoding altered bytes as temperature. Use the V4L2 raw capture test or a
+dedicated raw V4L2/GStreamer appsink adapter if this occurs.
+
+This is an experimental camera adapter, not yet a ROS 2 camera node. Validate
+the camera's temperature accuracy against a suitable reference before
+operational inspection. The current 28 C hotspot threshold and anomaly limits
+remain development settings, not certified electrical safety limits.
