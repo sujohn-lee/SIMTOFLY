@@ -68,8 +68,25 @@ def _show_live_mode(threshold, min_area, warning, critical):
     with st.sidebar:
         st.divider()
         st.header("Live camera devices")
-        rgb_device = st.text_input("RGB camera device", value="/dev/video2")
-        thermal_device = st.text_input("TC001 thermal device", value="/dev/video0")
+        # rgb_device = st.text_input("RGB camera device", value="/dev/video2")
+        # thermal_device = st.text_input("TC001 thermal device", value="/dev/video0")
+        rgb_device = st.text_input(
+                "RGB camera device",
+                value=(
+                    "/dev/v4l/by-id/"
+                    "usb-Alpha_Imaging_Tech._Corp._WN_Camera-video-index0"
+                ),
+                key="rgb_camera_device_persistent",
+            )
+
+        thermal_device = st.text_input(
+            "TC001 thermal device",
+            value=(
+                "/dev/v4l/by-id/"
+                "usb-Generic_USB_Camera_200901010001-video-index0"
+            ),
+            key="tc001_camera_device_persistent",
+        )
         camera_fps = st.selectbox("Requested camera FPS", [5, 10, 15, 20, 25, 30], index=2)
 
     if "live_camera_pair" not in st.session_state:

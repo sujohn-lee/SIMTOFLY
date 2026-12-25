@@ -1,9 +1,18 @@
 #!/usr/bin/env python3
 
 
+import shlex
+import uuid
+
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction
+from launch.actions import (
+    DeclareLaunchArgument,
+    ExecuteProcess,
+    OpaqueFunction,
+    RegisterEventHandler,
+)
 from launch.conditions import IfCondition
+from launch.event_handlers import OnShutdown
 from launch.substitutions import LaunchConfiguration, PythonExpression
 
 # Source ROS + this workspace overlay (bash -c skips ~/.bashrc).
@@ -144,6 +153,51 @@ def gnome_term(title, *parts, condition=None):
 
     return OpaqueFunction(function=_make_action)
 
+def sitl_terminal():
+    """Run interactive SITL in a uniquely owned tmux session.
+
+    GNOME Terminal only attaches to tmux. ROS 2 launch owns the terminal
+    client and removes the specific tmux session during shutdown.
+    """
+    def _make_action(context):
+        session = "simtofly_sitl_" + uuid.uuid4().hex[:10]
+
+        # Keep a shell open after SITL exits so its final output remains visible.
+        sitl_shell = SITL_CMD + "\nexec bash"
+
+        create_session = (
+            "tmux new-session -d -s "
+            + shlex.quote(session)
+            + " bash -lc "
+            + shlex.quote(sitl_shell)
+        )
+
+        attach_terminal = (
+            "exec gnome-terminal --wait --title=SITL -- "
+            "tmux attach-session -t "
+            + shlex.quote(session)
+        )
+
+        wrapper = create_session + "\n" + attach_terminal
+
+        cleanup = ExecuteProcess(
+            cmd=["tmux", "kill-session", "-t", session],
+            output="screen",
+        )
+
+        return [
+            RegisterEventHandler(
+                OnShutdown(on_shutdown=[cleanup])
+            ),
+            ExecuteProcess(
+                cmd=["bash", "-lc", wrapper],
+                output="screen",
+            ),
+        ]
+
+    return OpaqueFunction(function=_make_action)
+
+
 def generate_launch_description():
     mission = LaunchConfiguration('mission')
     world = LaunchConfiguration('world')
@@ -191,6 +245,7 @@ def generate_launch_description():
         # inside each window, not by timers.
         gnome_term('Gazebo', GAZEBO_CMD, world),
         gnome_term('SITL', SITL_CMD),
+        # sitl_terminal(),
         gnome_term('MAVROS', MAVROS_CMD),
         gnome_term(
             'Mission',

@@ -55,6 +55,41 @@ class ProcessManager:
                         except subprocess.TimeoutExpired: pass
                 except ProcessLookupError: pass
             self.procs.pop(k,None); self.log(f"[{k}] stop sequence completed")
+    
+    
+    def emergency_cleanup(self):
+        """Force-stop processes matching the SIMTOFLY emergency cleanup list."""
+        pattern = (
+            r'gz sim|gzserver|gzclient|sim_vehicle.py|arducopter|'
+            r'mavproxy.py|mavros|rviz2|rqt|mavmap|mavconsole|ros2 launch'
+        )
+
+        result = subprocess.run(
+            ["pkill", "-9", "-f", pattern],
+            capture_output=True,
+            text=True,
+        )
+
+        with self.lock:
+            for k, p in list(self.procs.items()):
+                try:
+                    p.wait(timeout=0.2)
+                except subprocess.TimeoutExpired:
+                    pass
+
+                if p.poll() is not None:
+                    self.procs.pop(k, None)
+
+        if result.returncode == 0:
+            self.log("[EMERGENCY] Force cleanup signal sent.")
+        elif result.returncode == 1:
+            self.log("[EMERGENCY] No matching processes found.")
+        else:
+            self.log(f"[EMERGENCY] pkill error: {result.stderr.strip()}")
+
+        return result.returncode
+
+    
     def status(self):
         with self.lock:
             for k,p in list(self.procs.items()):
@@ -291,9 +326,32 @@ if page=="Integration":
             import ipaddress
             try:
                 ipaddress.IPv4Address(ip)
-                pm.start("sitl","ros2 launch simtofly_mavros_sitl sitl_mission.launch.py mission:=guided_base use_gnome_terminal:=false",{"SIMTOFLY_PC2_OUT":f"--out=udp:{ip}:{int(port)}"},True); event("sitl_start",pc2_ip=ip,pc2_port=int(port)); st.success("Launch requested.")
+                pm.start("sitl","ros2 launch simtofly_mavros_sitl sitl_mission.launch.py mission:=guided_base use_gnome_terminal:=true",{"SIMTOFLY_PC2_OUT":f"--out=udp:{ip}:{int(port)}"},True); event("sitl_start",pc2_ip=ip,pc2_port=int(port)); st.success("Launch requested.")
             except Exception as e: st.error(str(e))
-        if st.button("Stop simulation",use_container_width=True): pm.stop("sitl"); event("sitl_stop")
+        
+        if st.button("Stop simulation", use_container_width=True):
+            pm.stop("sitl")
+            event("sitl_stop")
+
+        st.warning(
+            "Emergency cleanup forcibly kills all processes "
+            "matching the configured process names."
+        )
+
+        if st.button(
+            "Emergency Cleanup (Force Kill)",
+            use_container_width=True,
+            type="secondary",
+        ):
+            result = pm.emergency_cleanup()
+
+            if result == 0:
+                st.success("Emergency cleanup executed.")
+            elif result == 1:
+                st.info("No matching processes were found.")
+            else:
+                st.error("Emergency cleanup encountered an error.")
+
     with c2:
         st.subheader("Gimbal bridge")
         if st.button("Start Gimbal Bridge",use_container_width=True):
@@ -377,7 +435,25 @@ elif page=="Tower Detection":
             else: st.info("Upload the temperature_frame.npy matrix in Celsius.")
         else:
             st.caption("The two cameras are acquired sequentially and are not hardware-synchronized or geometrically registered.")
-            rgb_device=st.text_input("RGB camera device","/dev/video2"); thermal_device=st.text_input("TC001 thermal device","/dev/video0")
+            # rgb_device=st.text_input("RGB camera device","/dev/video2"); 
+            # thermal_device=st.text_input("TC001 thermal device","/dev/video0")
+            rgb_device = st.text_input(
+                "RGB camera device",
+                value=(
+                    "/dev/v4l/by-id/"
+                    "usb-Alpha_Imaging_Tech._Corp._WN_Camera-video-index0"
+                ),
+                key="dashboard_rgb_camera_device",
+            )
+
+            thermal_device = st.text_input(
+                "TC001 thermal device",
+                value=(
+                    "/dev/v4l/by-id/"
+                    "usb-Generic_USB_Camera_200901010001-video-index0"
+                ),
+                key="dashboard_tc001_camera_device",
+            )
             if "simtofly_live_pair" not in st.session_state: st.session_state.simtofly_live_pair=None
             a,b=st.columns(2)
             if a.button("Start live RGB + TC001"):

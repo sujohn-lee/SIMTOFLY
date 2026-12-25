@@ -213,11 +213,12 @@
         </plugin>
 
         <plugin name="GstCameraPlugin"
-            filename="GstCameraPlugin">
-          <udp_host>127.0.0.1</udp_host>
+                filename="GstCameraPlugin">
+          <udp_host>192.168.1.115</udp_host>
           <udp_port>5600</udp_port>
           <use_basic_pipeline>true</use_basic_pipeline>
-          <use_cuda>false</use_cuda>
+          <use_cuda>true</use_cuda>
+          <use_vaapi>false</use_vaapi>
         </plugin>
 
       </sensor>
