@@ -110,6 +110,8 @@ class RosRuntime:
         self.lock=threading.RLock(); self.ready=False; self.error=None
         self.data={"connected":None,"armed":None,"mode":"UNKNOWN","position":None,"velocity":None,"altitude":None,"battery":None,"gps":None,"joints":{},"image":None,"annotated":None,"detections":None,"topics":[]}
         self.timer=None
+        self.camera_subs=[]
+        self.camera_source_enabled=None
     def start(self):
         if self.ready or self.error: return
         try:
@@ -140,10 +142,8 @@ class RosRuntime:
               self.node.create_subscription(NavSatFix,"/mavros/global_position/global",self.cb_gps,10),
               self.node.create_subscription(JointState,"/world/iris_runway/model/iris_with_gimbal/model/gimbal/joint_state",self.cb_joint,10),
               self.node.create_subscription(String,"/simtofly_yolo_tower/detections",self.cb_detections,10)]
-            if self.bridge is not None:
-                self.subs.extend([
-                    self.node.create_subscription(Image,IMAGE,self.cb_image,2),
-                    self.node.create_subscription(Image,"/simtofly_yolo_tower/annotated",self.cb_annotated,2)])
+            # Camera subscriptions are enabled later by the global Camera Source selector.
+            # MAVROS and flight-control subscriptions remain active in both modes.
             self.executor=MultiThreadedExecutor(); self.executor.add_node(self.node)
             self.thread=threading.Thread(target=self.executor.spin,daemon=True); self.thread.start()
             self.ready=True
@@ -186,6 +186,24 @@ class RosRuntime:
             if ok:
                 with self.lock: self.data[key]=b.tobytes()
         except Exception: pass
+    def set_camera_source(self,enabled):
+        """Enable ROS camera subscriptions only for the Gazebo camera source."""
+        enabled=bool(enabled)
+        if not self.ready or self.bridge is None:
+            self.camera_source_enabled=enabled
+            return
+        if self.camera_source_enabled == enabled:
+            return
+        if enabled:
+            self.camera_subs=[
+                self.node.create_subscription(Image,IMAGE,self.cb_image,2),
+                self.node.create_subscription(Image,"/simtofly_yolo_tower/annotated",self.cb_annotated,2),
+            ]
+        else:
+            for subscription in self.camera_subs:
+                self.node.destroy_subscription(subscription)
+            self.camera_subs=[]
+        self.camera_source_enabled=enabled
     def snapshot(self):
         if not self.ready: self.start()
         if self.ready:
@@ -306,6 +324,19 @@ m[3].metric("SITL","RUNNING" if running.get("sitl") else "STOPPED")
 m[4].metric("Gimbal bridge","RUNNING" if running.get("gimbal_bridge") else "STOPPED")
 st.divider()
 page=st.sidebar.radio("SIMTOFLY modules",["Integration","Tower Detection","Gimbal Control","Drone Control","History & Output"])
+CAMERA_GAZEBO="Gazebo Simulation Cameras (ROS 2)"
+CAMERA_PHYSICAL="Physical Live Cameras (Direct Acquisition)"
+camera_source=st.sidebar.radio("Camera Source",[CAMERA_GAZEBO,CAMERA_PHYSICAL],key="camera_source")
+previous_camera_source=st.session_state.get("_previous_camera_source")
+if previous_camera_source is not None and previous_camera_source != camera_source:
+    old_pair=st.session_state.get("simtofly_live_pair")
+    if old_pair is not None:
+        try: old_pair.close()
+        except Exception: pass
+        st.session_state.simtofly_live_pair=None
+st.session_state["_previous_camera_source"]=camera_source
+ros.set_camera_source(camera_source==CAMERA_GAZEBO)
+st.sidebar.caption("This changes only the camera path. It does not start or stop SITL, Gazebo, MAVROS, or flight control.")
 if ros.error: st.sidebar.error("ROS runtime: "+ros.error)
 if st.sidebar.button("Refresh status"): st.rerun()
 
@@ -363,10 +394,14 @@ if page=="Integration":
         if st.button("Stop Gimbal Bridge",use_container_width=True): pm.stop("gimbal_bridge"); event("bridge_stop")
     with c3:
         st.subheader("Camera stream")
-        if st.button("Enable camera",use_container_width=True):
-            if gz(f"gz topic -t {STREAM} -m gz.msgs.Boolean -p 'data: 1'"): event("camera_stream",enabled=True)
-        if st.button("Disable camera",use_container_width=True):
-            gz(f"gz topic -t {STREAM} -m gz.msgs.Boolean -p 'data: 0'"); event("camera_stream",enabled=False)
+        if camera_source==CAMERA_GAZEBO:
+            st.caption("Active source: Gazebo camera via ROS 2 / Gazebo transport.")
+            if st.button("Enable Gazebo camera",use_container_width=True):
+                if gz(f"gz topic -t {STREAM} -m gz.msgs.Boolean -p 'data: 1'"): event("camera_stream",enabled=True,source=CAMERA_GAZEBO)
+            if st.button("Disable Gazebo camera",use_container_width=True):
+                gz(f"gz topic -t {STREAM} -m gz.msgs.Boolean -p 'data: 0'"); event("camera_stream",enabled=False,source=CAMERA_GAZEBO)
+        else:
+            st.info("Physical camera mode selected. Gazebo camera streaming controls are inactive.")
     st.subheader("System health")
     for label,ok in [("ROS runtime",ros.ready),("MAVROS",bool(data["connected"])),("SITL process",bool(running.get("sitl"))),("Gimbal bridge",bool(running.get("gimbal_bridge"))),("Camera topic",IMAGE in data["topics"]),("Tower detector",bool(running.get("tower_detector")))]:
         st.write(("🟢 " if ok else "⚪ ")+label)
@@ -380,7 +415,7 @@ elif page=="Tower Detection":
     with t1:
         c=st.columns(3); conf=c[0].slider("Confidence",.05,.95,.35,.05); size=c[1].selectbox("Image size",[320,480,640,800,1024],2); allc=c[2].checkbox("Publish all classes",True)
         model=st.text_input("Required YOLO model path (.pt)"); classes=st.text_input("Enabled classes","Tower,Insulator")
-        if st.button("Start tower detector",type="primary"):
+        if st.button("Start tower detector",type="primary",disabled=(camera_source!=CAMERA_GAZEBO)):
             if not model.strip():
                 st.error("Enter the absolute path to the YOLO .pt weights. No model weights are bundled in this branch.")
             else:
@@ -389,11 +424,14 @@ elif page=="Tower Detection":
                 except Exception as e: st.error(str(e))
         if st.button("Stop tower detector"): pm.stop("tower_detector"); event("detector_stop")
         st.write("Detector:", "RUNNING" if pm.running("tower_detector") else "STOPPED")
-        if data["annotated"]: st.image(data["annotated"],caption="YOLO annotated RGB stream")
-        elif data["image"]: st.image(data["image"],caption="Raw Gazebo RGB stream; waiting for detector output")
-        else: st.info("Start simulation, bridge and camera stream for live frames.")
-        if data["detections"]: st.json(data["detections"])
-        snapshot_bytes=data["annotated"] or data["image"]
+        if camera_source==CAMERA_GAZEBO:
+            if data["annotated"]: st.image(data["annotated"],caption="Gazebo ROS 2 · YOLO annotated RGB")
+            elif data["image"]: st.image(data["image"],caption="Gazebo ROS 2 · RGB camera stream")
+            else: st.info("Start simulation, Gimbal Bridge and Gazebo camera stream for live frames.")
+        else:
+            st.info("Physical Live Cameras mode is selected. Open Thermal diagnosis to start and view the direct RGB + TC001 cameras.")
+        if data["detections"] and camera_source==CAMERA_GAZEBO: st.json(data["detections"])
+        snapshot_bytes=(data["annotated"] or data["image"]) if camera_source==CAMERA_GAZEBO else None
         if snapshot_bytes and st.button("Save current camera snapshot"):
             out=Path.home()/".ros/simtofly_dashboard/snapshots"
             out.mkdir(parents=True,exist_ok=True)
@@ -415,7 +453,8 @@ elif page=="Tower Detection":
             except Exception as e: st.error(f"{type(e).__name__}: {e}")
         elif bool(image)!=bool(weights): st.info("Upload both image and model.")
     with t3:
-        source=st.radio("Thermal input source",["Upload temperature_frame.npy","Live RGB + TC001 cameras"],horizontal=True)
+        source=("Live RGB + TC001 cameras" if camera_source==CAMERA_PHYSICAL else "Upload temperature_frame.npy")
+        st.caption("Camera Source: "+camera_source)
         threshold=st.number_input("Hotspot threshold °C",28.0,step=.5); area=st.number_input("Minimum area pixels",1,10000,4); warn=st.number_input("Warning delta °C",5.0,step=.5); critical=st.number_input("Critical delta °C",10.0,step=.5)
         from simtofly_thermal_diagnosis.pipeline import ThermalDiagnosisPipeline
         from simtofly_thermal_diagnosis.processing.visualizer import render_thermal
@@ -541,7 +580,8 @@ elif page=="Gimbal Control":
     c.button("Reset zoom",on_click=_zoom_reset)
     st.caption(st.session_state.get("zoom_status","Zoom command not sent yet."))
     st.subheader("Measured joint feedback"); st.json({name:{"radians":round(value,4),"degrees":round(math.degrees(value),2)} for name,value in data["joints"].items()} if data["joints"] else {"status":"No JointState received; command values are not measured feedback."})
-    if data["image"]: st.image(data["image"],caption="Gimbal camera preview")
+    if camera_source==CAMERA_GAZEBO and data["image"]: st.image(data["image"],caption="Gazebo ROS 2 camera preview")
+    elif camera_source==CAMERA_PHYSICAL: st.info("Physical camera preview is available in Tower Detection → Thermal diagnosis.")
 
 elif page=="Drone Control":
     st.header("Drone Control")
