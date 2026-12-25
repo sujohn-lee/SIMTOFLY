@@ -271,12 +271,20 @@
         <visualize>1</visualize>
 
         <plugin filename="CameraZoomPlugin"
+<<<<<<< HEAD
             name="ThermalCameraZoomPlugin">
+=======
+            name="CameraZoomPlugin">
+>>>>>>> 2a8f178 (Update SIMTOFLY v0.3.9 dual camera integration)
           <max_zoom>125.0</max_zoom>
           <slew_rate>0.42514285714</slew_rate>
         </plugin>
 
+<<<<<<< HEAD
         <plugin name="ThermalGstCameraPlugin"
+=======
+        <plugin name="GstCameraPlugin"
+>>>>>>> 2a8f178 (Update SIMTOFLY v0.3.9 dual camera integration)
           filename="GstCameraPlugin">
           <udp_host>192.168.1.115</udp_host>
           <udp_port>5601</udp_port>

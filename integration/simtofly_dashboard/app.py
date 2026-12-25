@@ -610,7 +610,10 @@ elif page=="Gimbal Control":
     st.subheader("Independent camera zoom")
     if "zoom_factor" not in st.session_state: st.session_state["zoom_factor"]=1.0
     if "zoom_step" not in st.session_state: st.session_state["zoom_step"]=.5
-    st.slider("Zoom factor",1.0,30.0,step=.1,key="zoom_factor",on_change=lambda:_zoom_publish(st.session_state["zoom_factor"]))
+    st.slider("Zoom factor",
+              1.0,30.0,step=.1,
+              key="zoom_factor",
+              on_change=lambda:_zoom_publish(st.session_state["zoom_factor"]))
     st.slider("Zoom speed / step",.1,5.0,step=.1,key="zoom_step")
     a,b,c=st.columns(3)
     a.button("Zoom in",on_click=_zoom_step,args=(1,))
@@ -620,7 +623,11 @@ elif page=="Gimbal Control":
     st.markdown("**Thermal camera zoom**")
     if "thermal_zoom_factor" not in st.session_state: st.session_state["thermal_zoom_factor"]=1.0
     if "thermal_zoom_step" not in st.session_state: st.session_state["thermal_zoom_step"]=.5
-    st.slider("Thermal zoom factor",1.0,30.0,step=.1,key="thermal_zoom_factor",on_change=lambda:_zoom_publish(st.session_state["thermal_zoom_factor"],"thermal"))
+    st.slider("Thermal zoom factor",
+              1.0,30.0,
+              step=.1,
+              key="thermal_zoom_factor",
+              on_change=lambda:_zoom_publish(st.session_state["thermal_zoom_factor"],"thermal"))
     st.slider("Thermal zoom speed / step",.1,5.0,step=.1,key="thermal_zoom_step")
     ta,tb,tc=st.columns(3)
     ta.button("Thermal zoom in",on_click=_zoom_step,args=(1,"thermal"))
