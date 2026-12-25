@@ -126,7 +126,7 @@ def gnome_term(title, *parts, condition=None):
         if use_terminal:
             return [ExecuteProcess(
                 prefix=f'gnome-terminal --title={title} --',
-                cmd=['bash', '-lc', command + '\\nexec bash'],
+                cmd=['bash', '-lc', command + '\nexec bash'],
                 output='screen',
                 condition=condition,
             )]
