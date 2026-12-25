@@ -2,7 +2,7 @@
 
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration, PythonExpression
 
@@ -96,17 +96,30 @@ MAVROS_CMD = (
 
 
 def gnome_term(title, *parts, condition=None):
-    """ExecuteProcess that runs `parts` (shell command pieces) in its own
-    gnome-terminal window, kept open afterwards (`exec bash`) for readable logs.
+    """Run a managed child process, optionally in a persistent terminal.
 
-    `parts` may include launch substitutions (e.g. the mission name).
-    `condition` (optional) gates whether the window opens at all."""
-    return ExecuteProcess(
-        prefix=f'gnome-terminal --title={title} --',
-        cmd=['bash', '-c', list(parts) + ['\nexec bash']],
-        output='screen',
-        condition=condition,
-    )
+    The Streamlit dashboard passes use_gnome_terminal:=false so ROS launch
+    owns every child process and can shut the complete simulation down.
+    The legacy desktop workflow keeps the original visible terminal windows.
+    """
+    def _make_action(context):
+        use_terminal = (
+            LaunchConfiguration('use_gnome_terminal').perform(context).lower()
+            in ('1', 'true', 'yes')
+        )
+        if use_terminal:
+            return [ExecuteProcess(
+                prefix=f'gnome-terminal --title={title} --',
+                cmd=['bash', '-c', list(parts) + ['\nexec bash']],
+                output='screen',
+                condition=condition,
+            )]
+        return [ExecuteProcess(
+            cmd=['bash', '-lc', list(parts)],
+            output='screen',
+            condition=condition,
+        )]
+    return OpaqueFunction(function=_make_action)
 
 
 def generate_launch_description():
@@ -127,6 +140,11 @@ def generate_launch_description():
         PythonExpression(["'", mission, "' == 'mission_gates'"]))
 
     return LaunchDescription([
+        DeclareLaunchArgument(
+            'use_gnome_terminal',
+            default_value='true',
+            description='Open separate terminal windows (false for managed dashboard launch).',
+        ),
         DeclareLaunchArgument(
             'mission',
             default_value='mission_simple',
