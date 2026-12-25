@@ -22,6 +22,8 @@
 
 #include <atomic>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -70,6 +72,10 @@ class GstCameraPlugin::Impl {
     bool useBasicPipeline{false};
     bool useCuda{false};
     bool useVaapi{true};
+    bool thermalMode{false};
+    double thermalMinTempK{253.15};
+    double thermalMaxTempK{655.35};
+    double thermalResolutionK{0.01};
     std::string imageTopic;
     std::string enableTopic;
 
@@ -192,6 +198,41 @@ void GstCameraPlugin::Configure(
         impl->useVaapi = _sdf->Get<bool>("use_vaapi");
     }
 
+    // Native Gazebo thermal sensors publish 16-bit radiometric grayscale.
+    // Convert those samples to a color image before the shared H.264 pipeline.
+    if (_sdf->HasElement("thermal_mode"))
+    {
+        impl->thermalMode = _sdf->Get<bool>("thermal_mode");
+    }
+    if (_sdf->HasElement("thermal_min_temp"))
+    {
+        impl->thermalMinTempK = _sdf->Get<double>("thermal_min_temp");
+    }
+    if (_sdf->HasElement("thermal_max_temp"))
+    {
+        impl->thermalMaxTempK = _sdf->Get<double>("thermal_max_temp");
+    }
+    if (_sdf->HasElement("thermal_resolution"))
+    {
+        impl->thermalResolutionK = _sdf->Get<double>("thermal_resolution");
+    }
+    if (_sdf->HasElement("framerate"))
+    {
+        const int configuredRate = _sdf->Get<int>("framerate");
+        if (configuredRate > 0 && configuredRate <= 120)
+        {
+            impl->rate = static_cast<unsigned int>(configuredRate);
+        }
+    }
+    if (impl->thermalMode &&
+        (impl->thermalMaxTempK <= impl->thermalMinTempK ||
+         impl->thermalResolutionK <= 0.0))
+    {
+        gzerr << "GstCameraPlugin: invalid thermal temperature range or "
+              << "resolution; thermal streaming disabled." << std::endl;
+        return;
+    }
+
     if (_sdf->HasElement("keyframe_interval"))
     {
         const int interval = _sdf->Get<int>("keyframe_interval");
@@ -274,7 +315,9 @@ void GstCameraPlugin::PreUpdate(const UpdateInfo &/*_info*/,
         impl->is_initialised = true;
     }
 
-    if (!impl->camera && !impl->cameraName.empty())
+    // Thermal sensors publish image messages but are not ordinary Camera
+    // components. They do not need a rendering::Camera handle for streaming.
+    if (!impl->thermalMode && !impl->camera && !impl->cameraName.empty())
     {
         impl->InitializeCamera();
         return;
@@ -590,11 +633,62 @@ void GstCameraPlugin::Impl::OnImage(const msgs::Image &msg)
     }
 
     if (!isGstMainLoopActive) return;
+    if (width == 0 || height == 0) return;
 
-    // Alloc buffer
+    const int rows = static_cast<int>(height);
+    const int cols = static_cast<int>(width);
+    cv::Mat frameYUV;
+
+    if (thermalMode)
+    {
+        // L16 is one unsigned 16-bit temperature sample per pixel. Gazebo's
+        // configured resolution expresses each sample in Kelvin units.
+        const std::size_t rowStep = msg.step() > 0
+            ? static_cast<std::size_t>(msg.step())
+            : static_cast<std::size_t>(width) * sizeof(std::uint16_t);
+        const std::size_t requiredBytes = rowStep * height;
+        if (rowStep < static_cast<std::size_t>(width) * sizeof(std::uint16_t) ||
+            msg.data().size() < requiredBytes)
+        {
+            gzerr << "GstCameraPlugin: invalid L16 thermal frame size ("
+                  << msg.data().size() << " bytes, expected at least "
+                  << requiredBytes << ")." << std::endl;
+            return;
+        }
+
+        cv::Mat raw(rows, cols, CV_16UC1,
+            const_cast<char *>(msg.data().data()), rowStep);
+        cv::Mat gray8;
+        const double scale = 255.0 /
+            (thermalMaxTempK - thermalMinTempK);
+        raw.convertTo(gray8, CV_8UC1,
+            scale * thermalResolutionK, -scale * thermalMinTempK);
+
+        // The encoded video is a visualization only. The original L16 image
+        // remains on the Gazebo / ROS image topic for radiometric diagnosis.
+        cv::Mat thermalBgr;
+        cv::applyColorMap(gray8, thermalBgr, cv::COLORMAP_INFERNO);
+        cv::cvtColor(thermalBgr, frameYUV, cv::COLOR_BGR2YUV_I420);
+    }
+    else
+    {
+        const std::size_t requiredBytes =
+            static_cast<std::size_t>(width) * height * 3;
+        if (msg.data().size() < requiredBytes)
+        {
+            gzerr << "GstCameraPlugin: RGB frame is shorter than expected."
+                  << std::endl;
+            return;
+        }
+
+        cv::Mat frame(rows, cols, CV_8UC3);
+        frame.data = reinterpret_cast<unsigned char *>(
+            const_cast<char *>(msg.data().c_str()));
+        cv::cvtColor(frame, frameYUV, cv::COLOR_RGB2YUV_I420);
+    }
+
     const guint size = width * height * 3 / 2;
     GstBuffer *buffer = gst_buffer_new_allocate(NULL, size, NULL);
-
     if (!buffer)
     {
         gzerr << "GstCameraPlugin: gst_buffer_new_allocate failed"
@@ -603,30 +697,20 @@ void GstCameraPlugin::Impl::OnImage(const msgs::Image &msg)
     }
 
     GstMapInfo map;
-
     if (!gst_buffer_map(buffer, &map, GST_MAP_WRITE))
     {
         gzerr << "GstCameraPlugin: gst_buffer_map failed" << std::endl;
+        gst_buffer_unref(buffer);
         return;
     }
 
-    // Color Conversion from RGB to YUV
-    const int rows = static_cast<int>(height);
-    const int cols = static_cast<int>(width);
-    cv::Mat frame = cv::Mat(rows, cols, CV_8UC3);
-    cv::Mat frameYUV = cv::Mat(rows, cols, CV_8UC3);
-    frame.data = reinterpret_cast<unsigned char *>(
-        const_cast<char *>(msg.data().c_str()));
-
-    cvtColor(frame, frameYUV, cv::COLOR_RGB2YUV_I420);
-    memcpy(map.data, frameYUV.data, size);
+    std::memcpy(map.data, frameYUV.data, size);
     gst_buffer_unmap(buffer, &map);
 
     GstFlowReturn ret =
         gst_app_src_push_buffer(GST_APP_SRC(this->source), buffer);
     if (ret != GST_FLOW_OK)
     {
-        // Something wrong, stop pushing
         gzerr << "GstCameraPlugin: gst_app_src_push_buffer failed"
               << std::endl;
         g_main_loop_quit(gst_loop);
