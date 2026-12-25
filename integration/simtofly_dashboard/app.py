@@ -230,12 +230,14 @@ elif page=="Tower Detection":
     t1,t2,t3=st.tabs(["ROS live detector","RGB file inference","Thermal diagnosis"])
     with t1:
         c=st.columns(3); conf=c[0].slider("Confidence",.05,.95,.35,.05); size=c[1].selectbox("Image size",[320,480,640,800,1024],2); allc=c[2].checkbox("Publish all classes",True)
-        model=st.text_input("Optional model path"); classes=st.text_input("Enabled classes","Tower,Insulator")
+        model=st.text_input("Required YOLO model path (.pt)"); classes=st.text_input("Enabled classes","Tower,Insulator")
         if st.button("Start tower detector",type="primary"):
-            args=f"confidence:={conf} image_size:={size} publish_all_classes:={'true' if allc else 'false'} enabled_classes:={classes}"
-            if model.strip(): args+=f" model_path:={model.strip()}"
-            try: pm.start("tower_detector",f"ros2 launch simtofly_yolo_tower tower_detector.launch.py {args}"); event("detector_start",confidence=conf,model=model); st.success("Detector requested.")
-            except Exception as e: st.error(str(e))
+            if not model.strip():
+                st.error("Enter the absolute path to the YOLO .pt weights. No model weights are bundled in this branch.")
+            else:
+                args=f"confidence:={conf} image_size:={size} publish_all_classes:={'true' if allc else 'false'} enabled_classes:={classes} model_path:={model.strip()}"
+                try: pm.start("tower_detector",f"ros2 launch simtofly_yolo_tower tower_detector.launch.py {args}"); event("detector_start",confidence=conf,model=model); st.success("Detector requested.")
+                except Exception as e: st.error(str(e))
         if st.button("Stop tower detector"): pm.stop("tower_detector"); event("detector_stop")
         st.write("Detector:", "RUNNING" if pm.running("tower_detector") else "STOPPED")
         if data["annotated"]: st.image(data["annotated"],caption="YOLO annotated RGB stream")
