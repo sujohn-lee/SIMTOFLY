@@ -1,5 +1,5 @@
 """SIMTOFLY v0.3.8 integrated Streamlit control station."""
-import json,math,os,signal,subprocess,sys,threading,time,uuid,csv,io
+import json,math,os,signal,subprocess,sys,threading,time,uuid,csv,io,shlex
 from pathlib import Path
 import streamlit as st
 
@@ -235,7 +235,7 @@ elif page=="Tower Detection":
             if not model.strip():
                 st.error("Enter the absolute path to the YOLO .pt weights. No model weights are bundled in this branch.")
             else:
-                args=f"confidence:={conf} image_size:={size} publish_all_classes:={'true' if allc else 'false'} enabled_classes:={classes} model_path:={model.strip()}"
+                args=f"confidence:={conf} image_size:={size} publish_all_classes:={'true' if allc else 'false'} "+shlex.quote(f"enabled_classes:={classes}")+" "+shlex.quote(f"model_path:={model.strip()}")
                 try: pm.start("tower_detector",f"ros2 launch simtofly_yolo_tower tower_detector.launch.py {args}"); event("detector_start",confidence=conf,model=model); st.success("Detector requested.")
                 except Exception as e: st.error(str(e))
         if st.button("Stop tower detector"): pm.stop("tower_detector"); event("detector_stop")
