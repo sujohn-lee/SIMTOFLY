@@ -159,7 +159,6 @@ def gz(cmd):
         return True
     except Exception as e: st.error(str(e)); return False
 
-st.set_page_config(page_title="SIMTOFLY v0.3.8",page_icon="🚁",layout="wide")
 st.markdown("<style>.block-container{padding-top:1rem;max-width:1600px}[data-testid=stMetric]{background:rgba(128,128,128,.07);padding:10px;border-radius:8px}</style>",unsafe_allow_html=True)
 st.title("SIMTOFLY | Integrated Control Station")
 st.caption("v0.3.8 · Streamlit Main GUI · ROS 2 Humble / Gazebo Harmonic")
