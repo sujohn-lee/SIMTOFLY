@@ -188,7 +188,7 @@ m[2].metric("Flight mode",data["mode"])
 m[3].metric("SITL","RUNNING" if running.get("sitl") else "STOPPED")
 m[4].metric("Gimbal bridge","RUNNING" if running.get("gimbal_bridge") else "STOPPED")
 st.divider()
-page=st.sidebar.radio("SIMTOFLY modules",["Integration","Tower Detection","Gimbal Control","Drone Control","History & Output"])
+page=st.sidebar.radio("SIMTOFLY modules",["Integration","Tower Detection","Gimbal Control","Drone Control","History & Output"])\nif ros.error: st.sidebar.error("ROS runtime: "+ros.error)\nif st.sidebar.button("Refresh status"): st.rerun()
 
 if page=="Integration":
     st.header("Integration")
@@ -244,6 +244,14 @@ elif page=="Tower Detection":
         elif data["image"]: st.image(data["image"],caption="Raw Gazebo RGB stream; waiting for detector output")
         else: st.info("Start simulation, bridge and camera stream for live frames.")
         if data["detections"]: st.json(data["detections"])
+        snapshot_bytes=data["annotated"] or data["image"]
+        if snapshot_bytes and st.button("Save current camera snapshot"):
+            out=Path.home()/".ros/simtofly_dashboard/snapshots"
+            out.mkdir(parents=True,exist_ok=True)
+            target=out/(time.strftime("SIMTOFLY_%Y%m%d_%H%M%S")+".jpg")
+            target.write_bytes(snapshot_bytes)
+            event("camera_snapshot",path=str(target))
+            st.success(f"Snapshot saved: {target}")
         st.caption("Launch defaults enable Tower and Insulator. Verify model metadata before enabling other classes.")
     with t2:
         image=st.file_uploader("RGB image",["png","jpg","jpeg"],key="rgb_image"); weights=st.file_uploader("Ultralytics model (.pt)",["pt"],key="rgb_weights"); confidence=st.slider("Confidence",.05,.95,.5,.05,key="rgb_conf")
@@ -345,7 +353,7 @@ elif page=="Gimbal Control":
         if gz(f"gz topic -t {ZOOM} -m gz.msgs.Double -p 'data: {value}'"): event("zoom",value=value)
     if c.button("Reset zoom"):
         if gz(f"gz topic -t {ZOOM} -m gz.msgs.Double -p 'data: 1.0'"): event("zoom",value=1.0)
-    st.subheader("Measured joint feedback"); st.json(data["joints"] or {"status":"No JointState received; command values are not measured feedback."})
+    st.subheader("Measured joint feedback"); st.json({name:{"radians":round(value,4),"degrees":round(math.degrees(value),2)} for name,value in data["joints"].items()} if data["joints"] else {"status":"No JointState received; command values are not measured feedback."})
     if data["image"]: st.image(data["image"],caption="Gimbal camera preview")
 
 elif page=="Drone Control":
