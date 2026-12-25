@@ -238,7 +238,10 @@ elif page=="Tower Detection":
             except Exception as e: st.error(str(e))
         if st.button("Stop tower detector"): pm.stop("tower_detector"); event("detector_stop")
         st.write("Detector:", "RUNNING" if pm.running("tower_detector") else "STOPPED")
-        if data["annotated"]: st.image(data["annotated"],caption="YOLO annotated RGB stream")\n        elif data["image"]: st.image(data["image"],caption="Raw Gazebo RGB stream; waiting for detector output")\n        else: st.info("Start simulation, bridge and camera stream for live frames.")\n        if data["detections"]: st.json(data["detections"])
+        if data["annotated"]: st.image(data["annotated"],caption="YOLO annotated RGB stream")
+        elif data["image"]: st.image(data["image"],caption="Raw Gazebo RGB stream; waiting for detector output")
+        else: st.info("Start simulation, bridge and camera stream for live frames.")
+        if data["detections"]: st.json(data["detections"])
         st.caption("Launch defaults enable Tower and Insulator. Verify model metadata before enabling other classes.")
     with t2:
         image=st.file_uploader("RGB image",["png","jpg","jpeg"],key="rgb_image"); weights=st.file_uploader("Ultralytics model (.pt)",["pt"],key="rgb_weights"); confidence=st.slider("Confidence",.05,.95,.5,.05,key="rgb_conf")
