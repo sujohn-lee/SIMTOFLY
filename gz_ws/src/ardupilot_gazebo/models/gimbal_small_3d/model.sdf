@@ -243,23 +243,20 @@
       <!-- Reuses the existing RGB camera geometry -->
       <!-- ======================================= -->
 
-      <sensor name="thermal_camera" type="camera">
+      <sensor name="thermal_camera" type="thermal">
 
         <gz_frame_id>thermal_camera_optical_frame</gz_frame_id>
-
-        <!-- 32 mm optical baseline, provisional frame mapping -->
+        <!-- 32 mm optical baseline from RGB camera -->
         <pose>0.032 0 0 -1.57 -1.57 0</pose>
-
         <topic>/thermal_camera/image</topic>
 
         <camera>
           <horizontal_fov>2.0</horizontal_fov>
-
           <image>
             <width>640</width>
             <height>480</height>
+            <format>L16</format>
           </image>
-
           <clip>
             <near>0.05</near>
             <far>15000</far>
@@ -270,28 +267,28 @@
         <update_rate>10</update_rate>
         <visualize>1</visualize>
 
-        <plugin filename="CameraZoomPlugin"
-<<<<<<< HEAD
-            name="ThermalCameraZoomPlugin">
-=======
-            name="CameraZoomPlugin">
->>>>>>> 2a8f178 (Update SIMTOFLY v0.3.9 dual camera integration)
-          <max_zoom>125.0</max_zoom>
-          <slew_rate>0.42514285714</slew_rate>
+        <!-- Native Gazebo radiometric thermal sensor -->
+        <plugin
+            filename="gz-sim-thermal-sensor-system"
+            name="gz::sim::systems::ThermalSensor">
+          <min_temp>253.15</min_temp>
+          <max_temp>655.35</max_temp>
+          <resolution>0.01</resolution>
         </plugin>
 
-<<<<<<< HEAD
-        <plugin name="ThermalGstCameraPlugin"
-=======
-        <plugin name="GstCameraPlugin"
->>>>>>> 2a8f178 (Update SIMTOFLY v0.3.9 dual camera integration)
-          filename="GstCameraPlugin">
+        <!-- L16 temperature -> Inferno RGB -> H.264 / UDP 5601 -->
+        <plugin name="GstCameraPlugin" filename="GstCameraPlugin">
           <udp_host>192.168.1.115</udp_host>
           <udp_port>5601</udp_port>
           <use_basic_pipeline>true</use_basic_pipeline>
           <use_cuda>true</use_cuda>
           <use_vaapi>false</use_vaapi>
-      </plugin>
+          <thermal_mode>true</thermal_mode>
+          <thermal_min_temp>253.15</thermal_min_temp>
+          <thermal_max_temp>655.35</thermal_max_temp>
+          <thermal_resolution>0.01</thermal_resolution>
+          <framerate>10</framerate>
+        </plugin>
 
       </sensor>
     </link>
