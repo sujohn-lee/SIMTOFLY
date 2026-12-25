@@ -86,14 +86,16 @@ class LiveCameraPair:
             # its latest frame so the GUI never walks through an old backlog.
             rgb.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
+            # Store the RGB handle immediately so close() can release it
+            # if opening the thermal device fails.
+            self._rgb = rgb
+
             thermal = Tc001Capture(
                 device=self.thermal_device,
                 fps=self.fps,
                 buffer_size=1,
             )
             thermal.open()
-
-            self._rgb = rgb
             self._thermal = thermal
 
             self._threads = [
