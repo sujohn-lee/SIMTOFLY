@@ -176,7 +176,34 @@ class RosRuntime:
                 with self.lock: self.data["image"]=b.tobytes()
         except Exception: pass
     def cb_thermal_image(self,m):
-        self._store_image(m,"thermal_image")
+        """Render native Gazebo L16 temperatures for the dashboard preview."""
+        if self.bridge is None:
+            return
+        try:
+            import cv2
+            import numpy as np
+            img=self.bridge.imgmsg_to_cv2(m,desired_encoding="passthrough")
+            if img.ndim == 2 and img.dtype == np.uint16:
+                # Match the L16 Kelvin scaling configured in model.sdf.
+                temp_k=img.astype(np.float32)*0.01
+                gray=np.clip(
+                    (temp_k-253.15)/(655.35-253.15)*255.0,
+                    0,255
+                ).astype(np.uint8)
+                img=cv2.applyColorMap(gray,cv2.COLORMAP_INFERNO)
+            elif img.ndim == 2:
+                img=cv2.cvtColor(img,cv2.COLOR_GRAY2BGR)
+            elif getattr(m,"encoding","") == "rgb8":
+                img=cv2.cvtColor(img,cv2.COLOR_RGB2BGR)
+            elif getattr(m,"encoding","") == "rgba8":
+                img=cv2.cvtColor(img,cv2.COLOR_RGBA2BGR)
+            ok,b=cv2.imencode(".jpg",img)
+            if ok:
+                with self.lock:
+                    self.data["thermal_image"]=b.tobytes()
+        except Exception:
+            # Keep the dashboard alive if an image encoding is not supported.
+            pass
     def cb_annotated(self,m):
         self._store_image(m,"annotated")
     def cb_detections(self,m):
@@ -621,19 +648,19 @@ elif page=="Gimbal Control":
     c.button("Reset zoom",on_click=_zoom_reset)
     st.caption(st.session_state.get("zoom_status","RGB zoom command not sent yet."))
     st.markdown("**Thermal camera zoom**")
+    st.caption("Temporarily unavailable with the native Gazebo thermal sensor. RGB zoom remains fully available; thermal zoom will be restored with a thermal-sensor-aware zoom adapter.")
     if "thermal_zoom_factor" not in st.session_state: st.session_state["thermal_zoom_factor"]=1.0
     if "thermal_zoom_step" not in st.session_state: st.session_state["thermal_zoom_step"]=.5
     st.slider("Thermal zoom factor",
               1.0,30.0,
               step=.1,
               key="thermal_zoom_factor",
-              on_change=lambda:_zoom_publish(st.session_state["thermal_zoom_factor"],"thermal"))
-    st.slider("Thermal zoom speed / step",.1,5.0,step=.1,key="thermal_zoom_step")
+              disabled=True)
+    st.slider("Thermal zoom speed / step",.1,5.0,step=.1,key="thermal_zoom_step",disabled=True)
     ta,tb,tc=st.columns(3)
-    ta.button("Thermal zoom in",on_click=_zoom_step,args=(1,"thermal"))
-    tb.button("Thermal zoom out",on_click=_zoom_step,args=(-1,"thermal"))
-    tc.button("Reset thermal zoom",on_click=_zoom_reset,args=("thermal",))
-    st.caption(st.session_state.get("thermal_zoom_status","Thermal zoom command not sent yet."))
+    ta.button("Thermal zoom in",disabled=True)
+    tb.button("Thermal zoom out",disabled=True)
+    tc.button("Reset thermal zoom",disabled=True)
     st.subheader("Measured joint feedback"); st.json({name:{"radians":round(value,4),"degrees":round(math.degrees(value),2)} for name,value in data["joints"].items()} if data["joints"] else {"status":"No JointState received; command values are not measured feedback."})
     if camera_source==CAMERA_GAZEBO:
         rgb_preview,thermal_preview=st.columns(2)
