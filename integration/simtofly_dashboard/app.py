@@ -80,7 +80,9 @@ class RosRuntime:
               self.node.create_subscription(BatteryState,"/mavros/battery",self.cb_bat,10),
               self.node.create_subscription(NavSatFix,"/mavros/global_position/global",self.cb_gps,10),
               self.node.create_subscription(JointState,"/world/iris_runway/model/iris_with_gimbal/model/gimbal/joint_state",self.cb_joint,10),
-              self.node.create_subscription(Image,IMAGE,self.cb_image,2),\n              self.node.create_subscription(Image,"/simtofly_yolo_tower/annotated",self.cb_annotated,2),\n              self.node.create_subscription(String,"/simtofly_yolo_tower/detections",self.cb_detections,10)]
+              self.node.create_subscription(Image,IMAGE,self.cb_image,2),
+              self.node.create_subscription(Image,"/simtofly_yolo_tower/annotated",self.cb_annotated,2),
+              self.node.create_subscription(String,"/simtofly_yolo_tower/detections",self.cb_detections,10)]
             self.executor=MultiThreadedExecutor(); self.executor.add_node(self.node)
             self.thread=threading.Thread(target=self.executor.spin,daemon=True); self.thread.start()
             self.ready=True
@@ -107,7 +109,21 @@ class RosRuntime:
             if ok:
                 with self.lock: self.data["image"]=b.tobytes()
         except Exception: pass
-    def cb_annotated(self,m):\n        self._store_image(m,"annotated")\n    def cb_detections(self,m):\n        try:\n            payload=json.loads(m.data)\n            with self.lock: self.data["detections"]=payload\n        except Exception: pass\n    def _store_image(self,m,key):\n        try:\n            import cv2\n            img=self.bridge.imgmsg_to_cv2(m,desired_encoding="bgr8"); ok,b=cv2.imencode(".jpg",img)\n            if ok:\n                with self.lock: self.data[key]=b.tobytes()\n        except Exception: pass\n    def snapshot(self):
+    def cb_annotated(self,m):
+        self._store_image(m,"annotated")
+    def cb_detections(self,m):
+        try:
+            payload=json.loads(m.data)
+            with self.lock: self.data["detections"]=payload
+        except Exception: pass
+    def _store_image(self,m,key):
+        try:
+            import cv2
+            img=self.bridge.imgmsg_to_cv2(m,desired_encoding="bgr8"); ok,b=cv2.imencode(".jpg",img)
+            if ok:
+                with self.lock: self.data[key]=b.tobytes()
+        except Exception: pass
+    def snapshot(self):
         if not self.ready: self.start()
         with self.lock: return {**self.data,"joints":dict(self.data["joints"]),"topics":list(self.data["topics"])}
     def pulse(self,f=0,r=0,u=0,y=0,duration=.35):
