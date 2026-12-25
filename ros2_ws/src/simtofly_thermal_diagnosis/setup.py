@@ -7,7 +7,7 @@ setup(
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         ("share/" + package_name, ["package.xml", "README.md"]),
     ],
-    install_requires=["setuptools", "numpy", "opencv-python"],
+    install_requires=["setuptools", "numpy", "opencv-python", "matplotlib"],
     zip_safe=True, maintainer="SIMTOFLY",
     maintainer_email="maintainer@example.com",
     description="Modular thermal analysis and power-line diagnosis pipeline.",
