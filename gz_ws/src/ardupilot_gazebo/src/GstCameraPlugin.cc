@@ -641,6 +641,16 @@ void GstCameraPlugin::Impl::OnImage(const msgs::Image &msg)
 
     if (thermalMode)
     {
+        // Reject unexpected image encodings rather than treating RGB bytes as
+        // temperature samples.
+        if (msg.pixel_format_type() != msgs::PixelFormatType::L_INT16)
+        {
+            gzerr << "GstCameraPlugin: thermal_mode requires L_INT16 input; "
+                  << "received pixel format "
+                  << msg.pixel_format_type() << "." << std::endl;
+            return;
+        }
+
         // L16 is one unsigned 16-bit temperature sample per pixel. Gazebo's
         // configured resolution expresses each sample in Kelvin units.
         const std::size_t rowStep = msg.step() > 0
