@@ -512,6 +512,9 @@ elif page=="Tower Detection":
                         z.metric("Hotspots",len(result.hotspots))
                         rows=[{"id":h.hotspot_id,"area_px":h.area_pixels,"max_C":d.max_temperature_c,"severity":d.severity,"delta_C":d.delta_temperature_c,"message":d.message} for h,d in zip(result.hotspots,result.diagnoses)]
                         st.dataframe(rows,use_container_width=True,hide_index=True)
+                    except TimeoutError as e:
+                        # Wait for the first frame without treating startup delay as failure.
+                        st.info(str(e))
                     except Exception as e:
                         st.error(f"Live camera read/analysis failed: {type(e).__name__}: {e}")
                 live_thermal_panel()
