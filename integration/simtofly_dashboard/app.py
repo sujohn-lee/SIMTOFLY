@@ -195,6 +195,7 @@ class RosRuntime:
         if self.camera_source_enabled == enabled:
             return
         if enabled:
+            from sensor_msgs.msg import Image
             self.camera_subs=[
                 self.node.create_subscription(Image,IMAGE,self.cb_image,2),
                 self.node.create_subscription(Image,"/simtofly_yolo_tower/annotated",self.cb_annotated,2),
