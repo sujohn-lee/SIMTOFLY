@@ -467,7 +467,7 @@ elif page=="Tower Detection":
                 if pair is not None: pair.close()
                 st.session_state.simtofly_live_pair=None
             if st.session_state.simtofly_live_pair is not None:
-                @st.fragment(run_every="500ms")
+                @st.fragment(run_every="100ms")
                 def live_thermal_panel():
                     pair=st.session_state.get("simtofly_live_pair")
                     if pair is None:
@@ -475,15 +475,37 @@ elif page=="Tower Detection":
                         return
                     try:
                         import cv2
+                        import numpy as np
                         from simtofly_thermal_diagnosis.pipeline import ThermalDiagnosisPipeline
-                        rgb_bgr,decoded=pair.read()
+                        latest=pair.read_latest(timeout=1.5)
+                        rgb_bgr=latest["rgb_bgr"]
+                        decoded=latest["thermal_decoded"]
                         frame=decoded.thermal_frame
                         result=ThermalDiagnosisPipeline(threshold,area,warn,critical).process(frame)
                         rgb=cv2.cvtColor(rgb_bgr,cv2.COLOR_BGR2RGB)
-                        thermal_img=render_thermal(frame.temperature_c,result.hotspots)
+
+                        # Fast OpenCV thermal rendering avoids the much slower
+                        # Matplotlib figure creation used for offline reports.
+                        values=np.asarray(frame.temperature_c,dtype=np.float32)
+                        normalized=cv2.normalize(values,None,0,255,cv2.NORM_MINMAX)
+                        thermal_bgr=cv2.applyColorMap(normalized.astype(np.uint8),cv2.COLORMAP_INFERNO)
+                        for hot in result.hotspots:
+                            x,y,w,h=hot.bbox_xywh
+                            cv2.rectangle(thermal_bgr,(int(x),int(y)),(int(x+w),int(y+h)),(255,255,0),2)
+                        thermal_img=cv2.cvtColor(thermal_bgr,cv2.COLOR_BGR2RGB)
+
                         left,right=st.columns(2)
-                        with left: st.image(rgb,caption="RGB camera",use_container_width=True)
-                        with right: st.image(thermal_img,caption="TC001 thermal view",use_container_width=True)
+                        with left: st.image(rgb,caption="RGB camera · direct capture",use_container_width=True)
+                        with right: st.image(thermal_img,caption="TC001 thermal · direct capture",use_container_width=True)
+                        now=time.monotonic()
+                        rgb_age_ms=max(0.0,(now-latest["rgb_timestamp"])*1000.0)
+                        thermal_age_ms=max(0.0,(now-latest["thermal_timestamp"])*1000.0)
+                        st.caption(
+                            f"Latest-frame age · RGB: {rgb_age_ms:.0f} ms · "
+                            f"Thermal: {thermal_age_ms:.0f} ms · "
+                            f"RGB frame: {latest['rgb_frame_index']} · "
+                            f"Thermal frame: {latest['thermal_frame_index']}"
+                        )
                         x,y,z=st.columns(3)
                         x.metric("Maximum",f"{result.statistics['max_c']:.2f} °C")
                         y.metric("Mean",f"{result.statistics['mean_c']:.2f} °C")
