@@ -125,6 +125,11 @@ class RosRuntime:
         except Exception: pass
     def snapshot(self):
         if not self.ready: self.start()
+        if self.ready:
+            try:
+                topics=sorted(n for n,_ in self.node.get_topic_names_and_types())
+                with self.lock: self.data["topics"]=topics
+            except Exception: pass
         with self.lock: return {**self.data,"joints":dict(self.data["joints"]),"topics":list(self.data["topics"])}
     def pulse(self,f=0,r=0,u=0,y=0,duration=.35):
         if not self.ready: self.start()
