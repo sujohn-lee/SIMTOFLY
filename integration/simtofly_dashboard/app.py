@@ -235,23 +235,66 @@ elif page=="Tower Detection":
             except Exception as e: st.error(f"{type(e).__name__}: {e}")
         elif bool(image)!=bool(weights): st.info("Upload both image and model.")
     with t3:
-        f=st.file_uploader("Temperature matrix .npy (Celsius)",["npy"],key="thermal_npy")
+        source=st.radio("Thermal input source",["Upload temperature_frame.npy","Live RGB + TC001 cameras"],horizontal=True)
         threshold=st.number_input("Hotspot threshold °C",28.0,step=.5); area=st.number_input("Minimum area pixels",1,10000,4); warn=st.number_input("Warning delta °C",5.0,step=.5); critical=st.number_input("Critical delta °C",10.0,step=.5)
-        if f:
-            try:
-                import numpy as np
-                from simtofly_thermal_diagnosis.interfaces.models import ThermalFrame
-                from simtofly_thermal_diagnosis.pipeline import ThermalDiagnosisPipeline
-                from simtofly_thermal_diagnosis.processing.visualizer import render_thermal
-                frame=ThermalFrame(np.load(io.BytesIO(f.getvalue()),allow_pickle=False),source=f.name,metadata={"unit":"degC"})
-                result=ThermalDiagnosisPipeline(threshold,area,warn,critical).process(frame)
-                st.image(render_thermal(frame.temperature_c,result.hotspots))
-                a,b,c=st.columns(3); a.metric("Maximum",f"{result.statistics['max_c']:.2f} °C"); b.metric("Mean",f"{result.statistics['mean_c']:.2f} °C"); c.metric("Hotspots",len(result.hotspots))
-                rows=[{"id":h.hotspot_id,"area_px":h.area_pixels,"max_C":d.max_temperature_c,"severity":d.severity,"delta_C":d.delta_temperature_c,"message":d.message} for h,d in zip(result.hotspots,result.diagnoses)]
-                st.dataframe(rows,use_container_width=True,hide_index=True); st.download_button("Download JSON report",json.dumps(rows,indent=2,default=str),file_name="thermal_diagnosis.json")
-                st.caption("Thresholds are development values, not certified electrical safety limits.")
-            except Exception as e: st.error(f"{type(e).__name__}: {e}")
-        else: st.info("Upload temperature_frame.npy in Celsius.")
+        from simtofly_thermal_diagnosis.pipeline import ThermalDiagnosisPipeline
+        from simtofly_thermal_diagnosis.processing.visualizer import render_thermal
+        if source=="Upload temperature_frame.npy":
+            f=st.file_uploader("Temperature matrix .npy (Celsius)",["npy"],key="thermal_npy")
+            if f:
+                try:
+                    import numpy as np
+                    from simtofly_thermal_diagnosis.interfaces.models import ThermalFrame
+                    frame=ThermalFrame(np.load(io.BytesIO(f.getvalue()),allow_pickle=False),source=f.name,metadata={"unit":"degC"})
+                    result=ThermalDiagnosisPipeline(threshold,area,warn,critical).process(frame)
+                    st.image(render_thermal(frame.temperature_c,result.hotspots))
+                    a,b,c=st.columns(3); a.metric("Maximum",f"{result.statistics['max_c']:.2f} °C"); b.metric("Mean",f"{result.statistics['mean_c']:.2f} °C"); c.metric("Hotspots",len(result.hotspots))
+                    rows=[{"id":h.hotspot_id,"area_px":h.area_pixels,"max_C":d.max_temperature_c,"severity":d.severity,"delta_C":d.delta_temperature_c,"message":d.message} for h,d in zip(result.hotspots,result.diagnoses)]
+                    st.dataframe(rows,use_container_width=True,hide_index=True); st.download_button("Download JSON report",json.dumps(rows,indent=2,default=str),file_name="thermal_diagnosis.json")
+                except Exception as e: st.error(f"{type(e).__name__}: {e}")
+            else: st.info("Upload the temperature_frame.npy matrix in Celsius.")
+        else:
+            st.caption("The two cameras are acquired sequentially and are not hardware-synchronized or geometrically registered.")
+            rgb_device=st.text_input("RGB camera device","/dev/video2"); thermal_device=st.text_input("TC001 thermal device","/dev/video0")
+            if "simtofly_live_pair" not in st.session_state: st.session_state.simtofly_live_pair=None
+            a,b=st.columns(2)
+            if a.button("Start live RGB + TC001"):
+                try:
+                    from simtofly_thermal_diagnosis.camera.live_camera_pair import LiveCameraPair
+                    pair=LiveCameraPair(rgb_device=rgb_device,thermal_device=thermal_device,fps=15)
+                    pair.open(); st.session_state.simtofly_live_pair=pair; st.success("Both camera devices opened.")
+                except Exception as e: st.session_state.simtofly_live_pair=None; st.error(f"{type(e).__name__}: {e}")
+            if b.button("Stop live cameras"):
+                pair=st.session_state.simtofly_live_pair
+                if pair is not None: pair.close()
+                st.session_state.simtofly_live_pair=None
+            if st.session_state.simtofly_live_pair is not None:
+                @st.fragment(run_every="500ms")
+                def live_thermal_panel():
+                    pair=st.session_state.get("simtofly_live_pair")
+                    if pair is None:
+                        st.info("Live cameras stopped.")
+                        return
+                    try:
+                        import cv2
+                        from simtofly_thermal_diagnosis.pipeline import ThermalDiagnosisPipeline
+                        rgb_bgr,decoded=pair.read()
+                        frame=decoded.thermal_frame
+                        result=ThermalDiagnosisPipeline(threshold,area,warn,critical).process(frame)
+                        rgb=cv2.cvtColor(rgb_bgr,cv2.COLOR_BGR2RGB)
+                        thermal_img=render_thermal(frame.temperature_c,result.hotspots)
+                        left,right=st.columns(2)
+                        with left: st.image(rgb,caption="RGB camera",use_container_width=True)
+                        with right: st.image(thermal_img,caption="TC001 thermal view",use_container_width=True)
+                        x,y,z=st.columns(3)
+                        x.metric("Maximum",f"{result.statistics['max_c']:.2f} °C")
+                        y.metric("Mean",f"{result.statistics['mean_c']:.2f} °C")
+                        z.metric("Hotspots",len(result.hotspots))
+                        rows=[{"id":h.hotspot_id,"area_px":h.area_pixels,"max_C":d.max_temperature_c,"severity":d.severity,"delta_C":d.delta_temperature_c,"message":d.message} for h,d in zip(result.hotspots,result.diagnoses)]
+                        st.dataframe(rows,use_container_width=True,hide_index=True)
+                    except Exception as e:
+                        st.error(f"Live camera read/analysis failed: {type(e).__name__}: {e}")
+                live_thermal_panel()
 
 elif page=="Gimbal Control":
     st.header("Gimbal Control")
@@ -269,10 +312,16 @@ elif page=="Gimbal Control":
         event("gimbal_reset")
     st.subheader("Gazebo camera zoom")
     zoom=st.slider("Zoom factor",1.0,30.0,1.0,.1)
-    a,b=st.columns(2)
-    if a.button("Send zoom"):
-        if gz(f"gz topic -t {ZOOM} -m gz.msgs.Double -p 'data: {zoom}'"): event("zoom",value=zoom)
-    if b.button("Reset zoom"): gz(f"gz topic -t {ZOOM} -m gz.msgs.Double -p 'data: 1.0'")
+    zoom_step=st.slider("Zoom speed / step",.1,5.0,.5,.1)
+    a,b,c=st.columns(3)
+    if a.button("Zoom in"):
+        value=min(30.0,zoom+zoom_step)
+        if gz(f"gz topic -t {ZOOM} -m gz.msgs.Double -p 'data: {value}'"): event("zoom",value=value)
+    if b.button("Zoom out"):
+        value=max(1.0,zoom-zoom_step)
+        if gz(f"gz topic -t {ZOOM} -m gz.msgs.Double -p 'data: {value}'"): event("zoom",value=value)
+    if c.button("Reset zoom"):
+        if gz(f"gz topic -t {ZOOM} -m gz.msgs.Double -p 'data: 1.0'"): event("zoom",value=1.0)
     st.subheader("Measured joint feedback"); st.json(data["joints"] or {"status":"No JointState received; command values are not measured feedback."})
     if data["image"]: st.image(data["image"],caption="Gimbal camera preview")
 
