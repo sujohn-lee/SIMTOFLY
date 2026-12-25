@@ -56,7 +56,12 @@ GAZEBO_CMD = (
     'source $HOME/SIMTOFLY/ros2_ws/install/setup.bash\n'
     'source $HOME/SIMTOFLY/gz_ws/install/setup.bash\n'
     'export GZ_VERSION=harmonic\n'
+    
+    'unset QT_QPA_PLATFORM_PLUGIN_PATH\n'
+    'unset QT_QPA_FONTDIR\n'
+    
     'unset GZ_SIM_SYSTEM_PLUGIN_PATH GZ_SIM_PLUGIN_PATH GZ_SIM_RESOURCE_PATH\n'
+
     'GZ_PLUGIN_DIR="$HOME/SIMTOFLY/gz_ws/install/ardupilot_gazebo/lib/ardupilot_gazebo"\n'
     'if [ ! -d "$GZ_PLUGIN_DIR" ]; then echo "[Gazebo] Plugin directory not found: $GZ_PLUGIN_DIR"; exit 1; fi\n'
     'export GZ_SIM_SYSTEM_PLUGIN_PATH="$GZ_PLUGIN_DIR"\n'
