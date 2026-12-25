@@ -188,7 +188,9 @@ m[2].metric("Flight mode",data["mode"])
 m[3].metric("SITL","RUNNING" if running.get("sitl") else "STOPPED")
 m[4].metric("Gimbal bridge","RUNNING" if running.get("gimbal_bridge") else "STOPPED")
 st.divider()
-page=st.sidebar.radio("SIMTOFLY modules",["Integration","Tower Detection","Gimbal Control","Drone Control","History & Output"])\nif ros.error: st.sidebar.error("ROS runtime: "+ros.error)\nif st.sidebar.button("Refresh status"): st.rerun()
+page=st.sidebar.radio("SIMTOFLY modules",["Integration","Tower Detection","Gimbal Control","Drone Control","History & Output"])
+if ros.error: st.sidebar.error("ROS runtime: "+ros.error)
+if st.sidebar.button("Refresh status"): st.rerun()
 
 if page=="Integration":
     st.header("Integration")
