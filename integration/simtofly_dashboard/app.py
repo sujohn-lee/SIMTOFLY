@@ -60,6 +60,10 @@ class ProcessManager:
             for k,p in list(self.procs.items()):
                 if p.poll() is not None: self.log(f"[{k}] exited rc={p.returncode}"); self.procs.pop(k,None)
             return {k:p.poll() is None for k,p in self.procs.items()}
+    def tail(self,k,lines=35):
+        path=Path.home()/".ros/simtofly_dashboard/logs"/f"{k}.log"
+        try: return "\\n".join(path.read_text(errors="replace").splitlines()[-lines:])
+        except FileNotFoundError: return "No process log has been created yet."
     def run(self,cmd):
         shell=f"source {ROS}; test ! -f {GZ} || source {GZ}; test ! -f {WS} || source {WS}; "+cmd
         r=subprocess.run(["bash","-lc",shell],cwd=str(ROOT),text=True,capture_output=True,timeout=5)
@@ -229,7 +233,7 @@ def _center_gimbal(axis):
     st.session_state["g_"+axis]=0.0
     try:
         ros.gimbal(axis,0.0)
-        st.session_state["gimbal_status"]=f"{axis.title()} centered (0 degrees)."
+        event("gimbal_center",axis=axis)\n        st.session_state["gimbal_status"]=f"{axis.title()} centered (0 degrees)."
     except Exception as exc:
         st.session_state["gimbal_status"]=f"{axis.title()} center failed: {exc}"
 
@@ -238,14 +242,13 @@ def _reset_gimbal():
         st.session_state["g_"+axis]=0.0
     try:
         for axis in ("roll","pitch","yaw"): ros.gimbal(axis,0.0)
-        st.session_state["gimbal_status"]="All gimbal axes commanded to zero."
+        event("gimbal_reset")\n        st.session_state["gimbal_status"]="All gimbal axes commanded to zero."
     except Exception as exc:
         st.session_state["gimbal_status"]=f"Gimbal reset failed: {exc}"
 
 def _send_gimbal(axis):
     try:
-        ros.gimbal(axis,float(st.session_state["g_"+axis]))
-        st.session_state["gimbal_status"]=f"{axis.title()} command sent."
+        degrees=float(st.session_state["g_"+axis])\n        ros.gimbal(axis,degrees)\n        event("gimbal_command",axis=axis,degrees=degrees)\n        st.session_state["gimbal_status"]=f"{axis.title()} command sent."
     except Exception as exc:
         st.session_state["gimbal_status"]=f"{axis.title()} command failed: {exc}"
 
@@ -410,8 +413,7 @@ elif page=="Tower Detection":
                 live_thermal_panel()
 
 elif page=="Gimbal Control":
-    st.header("Gimbal Control")
-    if "gimbal_status" not in st.session_state: st.session_state["gimbal_status"]="Ready"
+    st.header("Gimbal Control")\n    st.caption("ROS topics: /gimbal/cmd_roll, /gimbal/cmd_pitch, /gimbal/cmd_yaw. Gazebo movement requires the Gimbal Bridge to be running.")\n    if "gimbal_status" not in st.session_state: st.session_state["gimbal_status"]="Ready"
     for axis in ("roll","pitch","yaw"):
         value=st.slider(axis.title(),-180.0,180.0,0.0,.5,key="g_"+axis,on_change=_publish_gimbal_slider,args=(axis,))
         a,b=st.columns(2)
@@ -444,6 +446,11 @@ elif page=="Drone Control":
     for i,(label,x,y,z,w) in enumerate(actions):
         if cols[i%4].button(label,use_container_width=True):
             try:
+                latest=ros.snapshot()
+                if latest["connected"] is not True:
+                    raise RuntimeError("MAVROS is not connected. Start SITL and wait for /mavros/state connected=true.")
+                if latest["mode"] != "GUIDED":
+                    raise RuntimeError(f"Flight mode is {latest['mode']}; switch ArduPilot to GUIDED before sending velocity commands.")
                 ros.pulse(x,y,z,w)
                 st.session_state["last_velocity_command"]={"direction":label,"linear_m_s":{"x":x,"y":y,"z":z},"yaw_deg_s":math.degrees(w),"translation_setting_m_s":speed,"yaw_setting_deg_s":yaw_rate}
                 event("velocity_pulse",direction=label,linear_x=x,linear_y=y,linear_z=z,yaw_rad_s=w)
