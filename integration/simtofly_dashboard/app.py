@@ -1,4 +1,4 @@
-"""SIMTOFLY v0.3.8 integrated Streamlit control station."""
+"""SIMTOFLY v0.3.9 integrated Streamlit control station."""
 import json,math,os,signal,subprocess,sys,threading,time,uuid,csv,io,shlex,tempfile
 from pathlib import Path
 import streamlit as st
@@ -6,13 +6,16 @@ import streamlit as st
 ROOT=Path.home()/"SIMTOFLY"
 THERMAL_ROOT=ROOT/"ros2_ws/src/simtofly_thermal_diagnosis"
 if str(THERMAL_ROOT) not in sys.path: sys.path.insert(0,str(THERMAL_ROOT))
-st.set_page_config(page_title="SIMTOFLY v0.3.8",page_icon="🚁",layout="wide")
+st.set_page_config(page_title="SIMTOFLY v0.3.9",page_icon="🚁",layout="wide")
 ROS=Path("/opt/ros/humble/setup.bash")
 GZ=ROOT/"gz_ws/install/setup.bash"
 WS=ROOT/"ros2_ws/install/setup.bash"
 IMAGE="/world/iris_runway/model/iris_with_gimbal/model/gimbal/link/pitch_link/sensor/camera/image"
 STREAM=IMAGE+"/enable_streaming"
 ZOOM="/model/gimbal/sensor/camera/zoom/cmd_zoom"
+THERMAL_IMAGE="/thermal_camera/image"
+THERMAL_INFO="/thermal_camera/camera_info"
+THERMAL_ZOOM="/model/gimbal/sensor/thermal_camera/zoom/cmd_zoom"
 VEL="/mavros/setpoint_velocity/cmd_vel_unstamped"
 
 class ProcessManager:
@@ -108,7 +111,7 @@ class RosRuntime:
     """One persistent ROS 2 executor shared across Streamlit reruns."""
     def __init__(self):
         self.lock=threading.RLock(); self.ready=False; self.error=None
-        self.data={"connected":None,"armed":None,"mode":"UNKNOWN","position":None,"velocity":None,"altitude":None,"battery":None,"gps":None,"joints":{},"image":None,"annotated":None,"detections":None,"topics":[]}
+        self.data={"connected":None,"armed":None,"mode":"UNKNOWN","position":None,"velocity":None,"altitude":None,"battery":None,"gps":None,"joints":{},"image":None,"thermal_image":None,"annotated":None,"detections":None,"topics":[]}
         self.timer=None
         self.camera_subs=[]
         self.camera_source_enabled=None
@@ -171,6 +174,8 @@ class RosRuntime:
             if ok:
                 with self.lock: self.data["image"]=b.tobytes()
         except Exception: pass
+    def cb_thermal_image(self,m):
+        self._store_image(m,"thermal_image")
     def cb_annotated(self,m):
         self._store_image(m,"annotated")
     def cb_detections(self,m):
@@ -198,6 +203,7 @@ class RosRuntime:
             from sensor_msgs.msg import Image
             self.camera_subs=[
                 self.node.create_subscription(Image,IMAGE,self.cb_image,2),
+                self.node.create_subscription(Image,THERMAL_IMAGE,self.cb_thermal_image,2),
                 self.node.create_subscription(Image,"/simtofly_yolo_tower/annotated",self.cb_annotated,2),
             ]
         else:
@@ -265,23 +271,28 @@ def gz(cmd):
         return True
     except Exception as e: st.error(str(e)); return False
 
-def _zoom_publish(value):
+def _zoom_publish(value,camera="rgb"):
     value=max(1.0,min(30.0,round(float(value),1)))
-    st.session_state["zoom_factor"]=value
+    topic=ZOOM if camera=="rgb" else THERMAL_ZOOM
+    key="zoom_factor" if camera=="rgb" else "thermal_zoom_factor"
+    status_key="zoom_status" if camera=="rgb" else "thermal_zoom_status"
+    st.session_state[key]=value
     try:
-        r=pm.run(f"gz topic -t {ZOOM} -m gz.msgs.Double -p 'data: {value}'")
-        st.session_state["zoom_status"]=(f"Command sent: {value:.1f}x" if r.returncode==0
-            else "Gazebo rejected zoom command: "+(r.stderr or r.stdout)[-300:])
+        r=pm.run(f"gz topic -t {topic} -m gz.msgs.Double -p 'data: {value}'")
+        st.session_state[status_key]=(f"{camera.title()} zoom command sent: {value:.1f}x" if r.returncode==0
+            else f"{camera.title()} zoom rejected: "+(r.stderr or r.stdout)[-300:])
     except Exception as exc:
-        st.session_state["zoom_status"]=f"Zoom command failed: {exc}"
+        st.session_state[status_key]=f"{camera.title()} zoom failed: {exc}"
 
-def _zoom_step(direction):
-    current=float(st.session_state.get("zoom_factor",1.0))
-    step=float(st.session_state.get("zoom_step",.5))
-    _zoom_publish(current+direction*step)
+def _zoom_step(direction,camera="rgb"):
+    key="zoom_factor" if camera=="rgb" else "thermal_zoom_factor"
+    step_key="zoom_step" if camera=="rgb" else "thermal_zoom_step"
+    current=float(st.session_state.get(key,1.0))
+    step=float(st.session_state.get(step_key,.5))
+    _zoom_publish(current+direction*step,camera)
 
-def _zoom_reset():
-    _zoom_publish(1.0)
+def _zoom_reset(camera="rgb"):
+    _zoom_publish(1.0,camera)
 
 def _center_gimbal(axis):
     st.session_state["g_"+axis]=0.0
@@ -316,7 +327,7 @@ def _publish_gimbal_slider(axis):
 
 st.markdown("<style>.block-container{padding-top:1rem;max-width:1600px}[data-testid=stMetric]{background:rgba(128,128,128,.07);padding:10px;border-radius:8px}</style>",unsafe_allow_html=True)
 st.title("SIMTOFLY | Integrated Control Station")
-st.caption("v0.3.8 · Streamlit Main GUI · ROS 2 Humble / Gazebo Harmonic")
+st.caption("v0.3.9 · Streamlit Main GUI · ROS 2 Humble / Gazebo Harmonic")
 m=st.columns(5)
 m[0].metric("ROS runtime","READY" if ros.ready else "WAITING")
 m[1].metric("MAVROS","CONNECTED" if data["connected"] else "OFFLINE")
@@ -389,7 +400,8 @@ if page=="Integration":
         if st.button("Start Gimbal Bridge",use_container_width=True):
             info=IMAGE.rsplit("/image",1)[0]+"/camera_info"; outer="/world/iris_runway/model/iris_with_gimbal/joint_state"; inner="/world/iris_runway/model/iris_with_gimbal/model/gimbal/joint_state"
             cmd=("ros2 run ros_gz_bridge parameter_bridge /clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock /gimbal/cmd_roll@std_msgs/msg/Float64]gz.msgs.Double /gimbal/cmd_pitch@std_msgs/msg/Float64]gz.msgs.Double /gimbal/cmd_yaw@std_msgs/msg/Float64]gz.msgs.Double "
-                 f"{IMAGE}@sensor_msgs/msg/Image[gz.msgs.Image {info}@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo {outer}@sensor_msgs/msg/JointState[gz.msgs.Model {inner}@sensor_msgs/msg/JointState[gz.msgs.Model /world/iris_runway/dynamic_pose/info@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V --ros-args -r /world/iris_runway/dynamic_pose/info:=/gazebo_ground_truth/tf")
+                 f"{IMAGE}@sensor_msgs/msg/Image[gz.msgs.Image {info}@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo "
+                 f"{THERMAL_IMAGE}@sensor_msgs/msg/Image[gz.msgs.Image {THERMAL_INFO}@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo {outer}@sensor_msgs/msg/JointState[gz.msgs.Model {inner}@sensor_msgs/msg/JointState[gz.msgs.Model /world/iris_runway/dynamic_pose/info@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V --ros-args -r /world/iris_runway/dynamic_pose/info:=/gazebo_ground_truth/tf")
             try: pm.start("gimbal_bridge",cmd); event("bridge_start"); st.success("Bridge requested.")
             except Exception as e: st.error(str(e))
         if st.button("Stop Gimbal Bridge",use_container_width=True): pm.stop("gimbal_bridge"); event("bridge_stop")
@@ -404,8 +416,19 @@ if page=="Integration":
         else:
             st.info("Physical camera mode selected. Gazebo camera streaming controls are inactive.")
     st.subheader("System health")
-    for label,ok in [("ROS runtime",ros.ready),("MAVROS",bool(data["connected"])),("SITL process",bool(running.get("sitl"))),("Gimbal bridge",bool(running.get("gimbal_bridge"))),("Camera topic",IMAGE in data["topics"]),("Tower detector",bool(running.get("tower_detector")))]:
+    for label,ok in [("ROS runtime",ros.ready),("MAVROS",bool(data["connected"])),("SITL process",bool(running.get("sitl"))),("Gimbal bridge",bool(running.get("gimbal_bridge"))),("RGB camera topic",IMAGE in data["topics"]),("Thermal camera topic",THERMAL_IMAGE in data["topics"]),("Tower detector",bool(running.get("tower_detector")))]:
         st.write(("🟢 " if ok else "⚪ ")+label)
+    if camera_source==CAMERA_GAZEBO:
+        st.subheader("Dual-camera preview")
+        rgb_col,thermal_col=st.columns(2)
+        with rgb_col:
+            st.markdown("**RGB camera**")
+            if data["image"]: st.image(data["image"],use_container_width=True)
+            else: st.info("Waiting for RGB frames.")
+        with thermal_col:
+            st.markdown("**Thermal camera**")
+            if data["thermal_image"]: st.image(data["thermal_image"],use_container_width=True)
+            else: st.info("Waiting for thermal frames. Verify the thermal bridge.")
     st.subheader("ROS topics"); st.code("\n".join(data["topics"][:100]) or "No topics discovered")
     st.subheader("Recent process manager events"); st.code("\n".join(pm.logs[-30:]) or "No process events")
     st.subheader("SITL / Gazebo launch output"); st.code(pm.tail("sitl") or "No launch output yet.")
@@ -570,7 +593,7 @@ elif page=="Gimbal Control":
         b.button("Center "+axis,key="center_"+axis,on_click=_center_gimbal,args=(axis,))
     st.button("Reset all axes",type="primary",on_click=_reset_gimbal)
     st.info(st.session_state["gimbal_status"])
-    st.subheader("Gazebo camera zoom")
+    st.subheader("Independent camera zoom")
     if "zoom_factor" not in st.session_state: st.session_state["zoom_factor"]=1.0
     if "zoom_step" not in st.session_state: st.session_state["zoom_step"]=.5
     st.slider("Zoom factor",1.0,30.0,step=.1,key="zoom_factor",on_change=lambda:_zoom_publish(st.session_state["zoom_factor"]))
@@ -579,9 +602,24 @@ elif page=="Gimbal Control":
     a.button("Zoom in",on_click=_zoom_step,args=(1,))
     b.button("Zoom out",on_click=_zoom_step,args=(-1,))
     c.button("Reset zoom",on_click=_zoom_reset)
-    st.caption(st.session_state.get("zoom_status","Zoom command not sent yet."))
+    st.caption(st.session_state.get("zoom_status","RGB zoom command not sent yet."))
+    st.markdown("**Thermal camera zoom**")
+    if "thermal_zoom_factor" not in st.session_state: st.session_state["thermal_zoom_factor"]=1.0
+    if "thermal_zoom_step" not in st.session_state: st.session_state["thermal_zoom_step"]=.5
+    st.slider("Thermal zoom factor",1.0,30.0,step=.1,key="thermal_zoom_factor",on_change=lambda:_zoom_publish(st.session_state["thermal_zoom_factor"],"thermal"))
+    st.slider("Thermal zoom speed / step",.1,5.0,step=.1,key="thermal_zoom_step")
+    ta,tb,tc=st.columns(3)
+    ta.button("Thermal zoom in",on_click=_zoom_step,args=(1,"thermal"))
+    tb.button("Thermal zoom out",on_click=_zoom_step,args=(-1,"thermal"))
+    tc.button("Reset thermal zoom",on_click=_zoom_reset,args=("thermal",))
+    st.caption(st.session_state.get("thermal_zoom_status","Thermal zoom command not sent yet."))
     st.subheader("Measured joint feedback"); st.json({name:{"radians":round(value,4),"degrees":round(math.degrees(value),2)} for name,value in data["joints"].items()} if data["joints"] else {"status":"No JointState received; command values are not measured feedback."})
-    if camera_source==CAMERA_GAZEBO and data["image"]: st.image(data["image"],caption="Gazebo ROS 2 camera preview")
+    if camera_source==CAMERA_GAZEBO:
+        rgb_preview,thermal_preview=st.columns(2)
+        with rgb_preview:
+            if data["image"]: st.image(data["image"],caption="RGB · Gazebo ROS 2",use_container_width=True)
+        with thermal_preview:
+            if data["thermal_image"]: st.image(data["thermal_image"],caption="Thermal · Gazebo ROS 2",use_container_width=True)
     elif camera_source==CAMERA_PHYSICAL: st.info("Physical camera preview is available in Tower Detection → Thermal diagnosis.")
 
 elif page=="Drone Control":
