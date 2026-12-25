@@ -26,7 +26,7 @@ class ProcessManager:
             if self.running(k): return False
             setup=[f"source {ROS}",f"test ! -f {GZ} || source {GZ}",f"test ! -f {WS} || source {WS}"]
             if gst: setup+=['export GST_PREFIX=/opt/gstreamer-1.28.9','export PATH="$GST_PREFIX/bin:$PATH"','export LD_LIBRARY_PATH="$GST_PREFIX/lib/x86_64-linux-gnu:$GST_PREFIX/lib:${LD_LIBRARY_PATH:-}"','export GST_REGISTRY=/tmp/gst-registry-1.28.9.bin']
-            shell="set -e; "+"; ".join(setup+[cmd])
+            shell="set -e; "+"; ".join(setup+["exec "+cmd])
             d=Path.home()/".ros/simtofly_dashboard/logs"; d.mkdir(parents=True,exist_ok=True)
             f=open(d/f"{k}.log","a",buffering=1)
             try: p=subprocess.Popen(["bash","-lc",shell],cwd=str(ROOT),env={**os.environ,**(env or {})},stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
@@ -37,12 +37,24 @@ class ProcessManager:
             p=self.procs.get(k)
             if p is None: self.log(f"[{k}] not managed by dashboard"); return
             if p.poll() is None:
-                try: os.killpg(p.pid,signal.SIGTERM); p.wait(timeout=4)
+                # ROS 2 launch handles SIGINT as an orderly shutdown request and
+                # propagates it to its managed ExecuteProcess children.
+                try:
+                    os.killpg(p.pid,signal.SIGINT)
+                    p.wait(timeout=12)
                 except subprocess.TimeoutExpired:
-                    try: os.killpg(p.pid,signal.SIGKILL)
+                    self.log(f"[{k}] still active after SIGINT; escalating to SIGTERM")
+                    try: os.killpg(p.pid,signal.SIGTERM)
                     except ProcessLookupError: pass
+                    try: p.wait(timeout=4)
+                    except subprocess.TimeoutExpired:
+                        self.log(f"[{k}] still active after SIGTERM; escalating to SIGKILL")
+                        try: os.killpg(p.pid,signal.SIGKILL)
+                        except ProcessLookupError: pass
+                        try: p.wait(timeout=2)
+                        except subprocess.TimeoutExpired: pass
                 except ProcessLookupError: pass
-            self.procs.pop(k,None); self.log(f"[{k}] stopped")
+            self.procs.pop(k,None); self.log(f"[{k}] stop sequence completed")
     def status(self):
         with self.lock:
             for k,p in list(self.procs.items()):
@@ -68,9 +80,17 @@ class RosRuntime:
             from geometry_msgs.msg import Twist,PoseStamped,TwistStamped
             from sensor_msgs.msg import BatteryState,NavSatFix,JointState,Image
             from std_msgs.msg import Float64,String
-            from cv_bridge import CvBridge
+            try:
+                from cv_bridge import CvBridge
+                self.bridge=CvBridge()
+                self.image_error=None
+            except Exception as image_exc:
+                # Camera previews are optional; never disable gimbal/MAVROS control
+                # just because cv_bridge is missing from this Python environment.
+                self.bridge=None
+                self.image_error=f"{type(image_exc).__name__}: {image_exc}"
             if not rclpy.ok(): rclpy.init(args=None)
-            self.node=rclpy.create_node("simtofly_streamlit_dashboard"); self.bridge=CvBridge()
+            self.node=rclpy.create_node("simtofly_streamlit_dashboard")
             self.vpub=self.node.create_publisher(Twist,VEL,10)
             self.gpub={a:self.node.create_publisher(Float64,f"/gimbal/cmd_{a}",10) for a in ("roll","pitch","yaw")}
             self.subs=[
@@ -80,9 +100,11 @@ class RosRuntime:
               self.node.create_subscription(BatteryState,"/mavros/battery",self.cb_bat,10),
               self.node.create_subscription(NavSatFix,"/mavros/global_position/global",self.cb_gps,10),
               self.node.create_subscription(JointState,"/world/iris_runway/model/iris_with_gimbal/model/gimbal/joint_state",self.cb_joint,10),
-              self.node.create_subscription(Image,IMAGE,self.cb_image,2),
-              self.node.create_subscription(Image,"/simtofly_yolo_tower/annotated",self.cb_annotated,2),
               self.node.create_subscription(String,"/simtofly_yolo_tower/detections",self.cb_detections,10)]
+            if self.bridge is not None:
+                self.subs.extend([
+                    self.node.create_subscription(Image,IMAGE,self.cb_image,2),
+                    self.node.create_subscription(Image,"/simtofly_yolo_tower/annotated",self.cb_annotated,2)])
             self.executor=MultiThreadedExecutor(); self.executor.add_node(self.node)
             self.thread=threading.Thread(target=self.executor.spin,daemon=True); self.thread.start()
             self.ready=True
@@ -103,6 +125,7 @@ class RosRuntime:
     def cb_joint(self,m):
         with self.lock: self.data["joints"]={n:float(v) for n,v in zip(m.name,m.position)}
     def cb_image(self,m):
+        if self.bridge is None: return
         try:
             import cv2
             img=self.bridge.imgmsg_to_cv2(m,desired_encoding="bgr8"); ok,b=cv2.imencode(".jpg",img)
@@ -117,6 +140,7 @@ class RosRuntime:
             with self.lock: self.data["detections"]=payload
         except Exception: pass
     def _store_image(self,m,key):
+        if self.bridge is None: return
         try:
             import cv2
             img=self.bridge.imgmsg_to_cv2(m,desired_encoding="bgr8"); ok,b=cv2.imencode(".jpg",img)
@@ -183,6 +207,51 @@ def gz(cmd):
         return True
     except Exception as e: st.error(str(e)); return False
 
+def _zoom_publish(value):
+    value=max(1.0,min(30.0,round(float(value),1)))
+    st.session_state["zoom_factor"]=value
+    try:
+        r=pm.run(f"gz topic -t {ZOOM} -m gz.msgs.Double -p 'data: {value}'")
+        st.session_state["zoom_status"]=(f"Command sent: {value:.1f}x" if r.returncode==0
+            else "Gazebo rejected zoom command: "+(r.stderr or r.stdout)[-300:])
+    except Exception as exc:
+        st.session_state["zoom_status"]=f"Zoom command failed: {exc}"
+
+def _zoom_step(direction):
+    current=float(st.session_state.get("zoom_factor",1.0))
+    step=float(st.session_state.get("zoom_step",.5))
+    _zoom_publish(current+direction*step)
+
+def _zoom_reset():
+    _zoom_publish(1.0)
+
+def _center_gimbal(axis):
+    st.session_state["g_"+axis]=0.0
+    try:
+        ros.gimbal(axis,0.0)
+        st.session_state["gimbal_status"]=f"{axis.title()} centered (0 degrees)."
+    except Exception as exc:
+        st.session_state["gimbal_status"]=f"{axis.title()} center failed: {exc}"
+
+def _reset_gimbal():
+    for axis in ("roll","pitch","yaw"):
+        st.session_state["g_"+axis]=0.0
+    try:
+        for axis in ("roll","pitch","yaw"): ros.gimbal(axis,0.0)
+        st.session_state["gimbal_status"]="All gimbal axes commanded to zero."
+    except Exception as exc:
+        st.session_state["gimbal_status"]=f"Gimbal reset failed: {exc}"
+
+def _send_gimbal(axis):
+    try:
+        ros.gimbal(axis,float(st.session_state["g_"+axis]))
+        st.session_state["gimbal_status"]=f"{axis.title()} command sent."
+    except Exception as exc:
+        st.session_state["gimbal_status"]=f"{axis.title()} command failed: {exc}"
+
+def _publish_gimbal_slider(axis):
+    _send_gimbal(axis)
+
 st.markdown("<style>.block-container{padding-top:1rem;max-width:1600px}[data-testid=stMetric]{background:rgba(128,128,128,.07);padding:10px;border-radius:8px}</style>",unsafe_allow_html=True)
 st.title("SIMTOFLY | Integrated Control Station")
 st.caption("v0.3.8 · Streamlit Main GUI · ROS 2 Humble / Gazebo Harmonic")
@@ -214,7 +283,7 @@ if page=="Integration":
             import ipaddress
             try:
                 ipaddress.IPv4Address(ip)
-                pm.start("sitl","ros2 launch simtofly_mavros_sitl sitl_mission.launch.py mission:=guided_base",{"SIMTOFLY_PC2_OUT":f"--out=udp:{ip}:{int(port)}"},True); event("sitl_start",pc2_ip=ip,pc2_port=int(port)); st.success("Launch requested.")
+                pm.start("sitl","ros2 launch simtofly_mavros_sitl sitl_mission.launch.py mission:=guided_base use_gnome_terminal:=false",{"SIMTOFLY_PC2_OUT":f"--out=udp:{ip}:{int(port)}"},True); event("sitl_start",pc2_ip=ip,pc2_port=int(port)); st.success("Launch requested.")
             except Exception as e: st.error(str(e))
         if st.button("Stop simulation",use_container_width=True): pm.stop("sitl"); event("sitl_stop")
     with c2:
@@ -342,43 +411,46 @@ elif page=="Tower Detection":
 
 elif page=="Gimbal Control":
     st.header("Gimbal Control")
+    if "gimbal_status" not in st.session_state: st.session_state["gimbal_status"]="Ready"
     for axis in ("roll","pitch","yaw"):
-        value=st.slider(axis.title(),-180.0,180.0,0.0,.5,key="g_"+axis)
+        value=st.slider(axis.title(),-180.0,180.0,0.0,.5,key="g_"+axis,on_change=_publish_gimbal_slider,args=(axis,))
         a,b=st.columns(2)
-        if a.button("Send "+axis,key="send_"+axis):
-            try: ros.gimbal(axis,value); event("gimbal_command",axis=axis,degrees=value); st.success("Command sent.")
-            except Exception as e: st.error(str(e))
-        if b.button("Center "+axis,key="center_"+axis):
-            try: ros.gimbal(axis,0); event("gimbal_center",axis=axis)
-            except Exception as e: st.error(str(e))
-    if st.button("Reset all axes",type="primary"):
-        for axis in ("roll","pitch","yaw"): ros.gimbal(axis,0)
-        event("gimbal_reset")
+        a.button("Send "+axis,key="send_"+axis,on_click=_send_gimbal,args=(axis,))
+        b.button("Center "+axis,key="center_"+axis,on_click=_center_gimbal,args=(axis,))
+    st.button("Reset all axes",type="primary",on_click=_reset_gimbal)
+    st.info(st.session_state["gimbal_status"])
     st.subheader("Gazebo camera zoom")
-    zoom=st.slider("Zoom factor",1.0,30.0,1.0,.1)
-    zoom_step=st.slider("Zoom speed / step",.1,5.0,.5,.1)
+    if "zoom_factor" not in st.session_state: st.session_state["zoom_factor"]=1.0
+    if "zoom_step" not in st.session_state: st.session_state["zoom_step"]=.5
+    st.slider("Zoom factor",1.0,30.0,step=.1,key="zoom_factor",on_change=lambda:_zoom_publish(st.session_state["zoom_factor"]))
+    st.slider("Zoom speed / step",.1,5.0,step=.1,key="zoom_step")
     a,b,c=st.columns(3)
-    if a.button("Zoom in"):
-        value=min(30.0,zoom+zoom_step)
-        if gz(f"gz topic -t {ZOOM} -m gz.msgs.Double -p 'data: {value}'"): event("zoom",value=value)
-    if b.button("Zoom out"):
-        value=max(1.0,zoom-zoom_step)
-        if gz(f"gz topic -t {ZOOM} -m gz.msgs.Double -p 'data: {value}'"): event("zoom",value=value)
-    if c.button("Reset zoom"):
-        if gz(f"gz topic -t {ZOOM} -m gz.msgs.Double -p 'data: 1.0'"): event("zoom",value=1.0)
+    a.button("Zoom in",on_click=_zoom_step,args=(1,))
+    b.button("Zoom out",on_click=_zoom_step,args=(-1,))
+    c.button("Reset zoom",on_click=_zoom_reset)
+    st.caption(st.session_state.get("zoom_status","Zoom command not sent yet."))
     st.subheader("Measured joint feedback"); st.json({name:{"radians":round(value,4),"degrees":round(math.degrees(value),2)} for name,value in data["joints"].items()} if data["joints"] else {"status":"No JointState received; command values are not measured feedback."})
     if data["image"]: st.image(data["image"],caption="Gimbal camera preview")
 
 elif page=="Drone Control":
     st.header("Drone Control")
     st.warning("Use an appropriate ArduPilot mode (normally GUIDED) and confirm MAVROS is connected. No arm, takeoff or land commands are provided. Each click sends a bounded velocity pulse; the backend automatically publishes zero velocity within 0.75 seconds. This is not continuous hold-to-move.")
-    a,b=st.columns(2); speed=a.slider("Translation speed m/s",.1,3.0,.5,.1); yaw=math.radians(b.slider("Yaw rate deg/s",5,90,20,5))
+    a,b=st.columns(2)
+    speed=a.slider("Translation speed m/s",.1,3.0,.5,.1,key="drone_speed")
+    yaw_rate=b.slider("Yaw rate deg/s",5,90,20,5,key="drone_yaw_rate")
+    yaw=math.radians(yaw_rate)
     actions=[("Forward",speed,0,0,0),("Backward",-speed,0,0,0),("Left",0,speed,0,0),("Right",0,-speed,0,0),("Up",0,0,speed,0),("Down",0,0,-speed,0),("Yaw left",0,0,0,yaw),("Yaw right",0,0,0,-yaw)]
     cols=st.columns(4)
     for i,(label,x,y,z,w) in enumerate(actions):
         if cols[i%4].button(label,use_container_width=True):
-            try: ros.pulse(x,y,z,w); event("velocity_pulse",direction=label); st.toast("Bounded pulse sent.")
+            try:
+                ros.pulse(x,y,z,w)
+                st.session_state["last_velocity_command"]={"direction":label,"linear_m_s":{"x":x,"y":y,"z":z},"yaw_deg_s":math.degrees(w),"translation_setting_m_s":speed,"yaw_setting_deg_s":yaw_rate}
+                event("velocity_pulse",direction=label,linear_x=x,linear_y=y,linear_z=z,yaw_rad_s=w)
+                st.toast("Bounded pulse sent.")
             except Exception as e: st.error(str(e))
+    st.subheader("Last commanded movement")
+    st.json(st.session_state.get("last_velocity_command",{"status":"No movement command sent in this dashboard session."}))
     if st.button("EMERGENCY STOP — ZERO VELOCITY",type="primary",use_container_width=True):
         ros.stop_velocity(); event("velocity_stop"); st.success("Zero velocity published.")
     st.subheader("MAVROS telemetry")
