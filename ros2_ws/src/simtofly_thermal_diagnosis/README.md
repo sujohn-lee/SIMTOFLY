@@ -64,6 +64,31 @@ Live refresh uses Streamlit fragments (Streamlit 1.37 or newer). If needed, upgr
 
 The RGB and thermal cameras are read independently. Their frames are not hardware-synchronized or geometrically registered.
 
+## Gazebo native thermal simulation stream (v0.3.9)
+
+The Gazebo gimbal model uses a native `type="thermal"` sensor with a 640x480
+L16 image at 10 Hz. The raw image topic remains
+`/thermal_camera/image`; it is the source for ROS 2 thermal acquisition and
+temperature diagnosis.
+
+The Gazebo `GstCameraPlugin` has a thermal mode for the QGroundControl video
+path. It converts each unsigned 16-bit L16 sample to a display intensity using
+the sensor's configured Kelvin range, applies the Inferno color map, and sends
+the resulting H.264 video to UDP port 5601. This colorized stream is for visual
+monitoring only; it does not replace or modify the raw L16 topic.
+
+- RGB camera: UDP 5600 (existing RGB path, unchanged).
+- Simulated thermal camera: UDP 5601 (native L16 -> Inferno -> H.264).
+- In the dashboard, select **Thermal** under QGC video streaming to enable the
+  thermal stream. Configure QGroundControl to receive UDP H.264 on port 5601.
+- Thermal zoom is temporarily disabled for the native thermal sensor until a
+  sensor-aware zoom implementation is available.
+
+The display mapping currently uses 253.15 K to 655.35 K at 0.01 K per L16
+count. These are simulation display limits, not a calibrated physical camera
+measurement. Meaningful scene temperature contrast also requires thermal
+properties / temperatures to be assigned to the simulated visual objects.
+
 ## Threshold warning
 Defaults are hotspot threshold 28 °C, minimum area 4 pixels, warning delta 5 °C and critical delta 10 °C. These are development/demo settings only, not validated electrical safety limits. Calibrate them for camera emissivity, ambient conditions, component type and inspection standards before operational use.
 
