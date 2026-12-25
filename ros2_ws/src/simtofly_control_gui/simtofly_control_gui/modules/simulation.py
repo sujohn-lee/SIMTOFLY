@@ -116,8 +116,8 @@ class SimulationModule(QWidget):
             self.manager.start(
                 "sitl",
                 "ros2 launch simtofly_mavros_sitl "
-                #"sitl_mission.launch.py mission:=mission_simple",
-                "sitl_mission.launch.py mission:=guided_base",
+                "sitl_mission.launch.py mission:=mission_simple "
+                "use_gnome_terminal:=false",
                 True,
                 {"SIMTOFLY_PC2_OUT": output}
             )
