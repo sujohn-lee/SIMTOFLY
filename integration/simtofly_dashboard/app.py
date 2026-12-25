@@ -4,6 +4,9 @@ from pathlib import Path
 import streamlit as st
 
 ROOT=Path.home()/"SIMTOFLY"
+THERMAL_ROOT=ROOT/"ros2_ws/src/simtofly_thermal_diagnosis"
+if str(THERMAL_ROOT) not in sys.path: sys.path.insert(0,str(THERMAL_ROOT))
+st.set_page_config(page_title="SIMTOFLY v0.3.8",page_icon="🚁",layout="wide")
 ROS=Path("/opt/ros/humble/setup.bash")
 GZ=ROOT/"gz_ws/install/setup.bash"
 WS=ROOT/"ros2_ws/install/setup.bash"
