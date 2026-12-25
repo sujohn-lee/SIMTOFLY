@@ -51,11 +51,18 @@ WAIT_MAVROS = (
 # ---- Step commands -------------------------------------------------------
 
 GAZEBO_CMD = (
+    # Match the verified manual Gazebo Harmonic environment.
+    'source /opt/ros/humble/setup.bash\n'
+    'source $HOME/SIMTOFLY/ros2_ws/install/setup.bash\n'
+    'source $HOME/SIMTOFLY/gz_ws/install/setup.bash\n'
     'export GZ_VERSION=harmonic\n'
-    'source $HOME/SIMTOFLY/gz_ws/setup.bash\n'
-    'export GZ_SIM_RESOURCE_PATH='
-    '$HOME/SIMTOFLY/gz_ws/src/ardupilot_gazebo/worlds:'
-    '$GZ_SIM_RESOURCE_PATH\n'
+    'unset GZ_SIM_SYSTEM_PLUGIN_PATH GZ_SIM_PLUGIN_PATH GZ_SIM_RESOURCE_PATH\n'
+    'GZ_PLUGIN_DIR="$HOME/SIMTOFLY/gz_ws/install/ardupilot_gazebo/lib/ardupilot_gazebo"\n'
+    'if [ ! -d "$GZ_PLUGIN_DIR" ]; then echo "[Gazebo] Plugin directory not found: $GZ_PLUGIN_DIR"; exit 1; fi\n'
+    'export GZ_SIM_SYSTEM_PLUGIN_PATH="$GZ_PLUGIN_DIR"\n'
+    'export GZ_SIM_PLUGIN_PATH="$GZ_PLUGIN_DIR"\n'
+    'export GZ_SIM_RESOURCE_PATH="$HOME/SIMTOFLY/gz_ws/src/ardupilot_gazebo/models:$HOME/SIMTOFLY/gz_ws/src/ardupilot_gazebo/worlds:$HOME/SIMTOFLY/gz_ws/src/drone_vision"\n'
+    'echo "[Gazebo] Starting Gazebo Harmonic with SIMTOFLY plugins"\n'
     'gz sim -v4 -r '
 )
 
@@ -96,31 +103,41 @@ MAVROS_CMD = (
 
 
 def gnome_term(title, *parts, condition=None):
-    """Run a managed child process, optionally in a persistent terminal.
+    """Run a launch-managed child process.
 
-    The Streamlit dashboard passes use_gnome_terminal:=false so ROS launch
-    owns every child process and can shut the complete simulation down.
-    The legacy desktop workflow keeps the original visible terminal windows.
+    For dashboard/GUI lifecycle management, use_gnome_terminal:=false so
+    ROS 2 launch owns the actual Gazebo/SITL/MAVROS processes. The Gazebo GUI
+    still opens on the inherited DISPLAY; a terminal window is not required.
     """
     def _make_action(context):
         use_terminal = (
             LaunchConfiguration('use_gnome_terminal').perform(context).lower()
             in ('1', 'true', 'yes')
         )
+
+        # Resolve launch substitutions and assemble ONE shell command.
+        # Passing world as a separate bash -lc argument would set $0 rather
+        # than append it to "gz sim ...", so concatenate it explicitly.
+        command = ''.join(
+            part if isinstance(part, str) else part.perform(context)
+            for part in parts
+        )
+
         if use_terminal:
             return [ExecuteProcess(
                 prefix=f'gnome-terminal --title={title} --',
-                cmd=['bash', '-c', list(parts) + ['\nexec bash']],
+                cmd=['bash', '-lc', command + '\\nexec bash'],
                 output='screen',
                 condition=condition,
             )]
+
         return [ExecuteProcess(
-            cmd=['bash', '-lc', list(parts)],
+            cmd=['bash', '-lc', command],
             output='screen',
             condition=condition,
         )]
-    return OpaqueFunction(function=_make_action)
 
+    return OpaqueFunction(function=_make_action)
 
 def generate_launch_description():
     mission = LaunchConfiguration('mission')
