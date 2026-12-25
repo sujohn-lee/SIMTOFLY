@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<package format="3">
+<name>simtofly_thermal_diagnosis</name><version>1.0.0</version>
+<description>Modular thermal image analysis and power-line diagnosis for SIMTOFLY.</description>
+<maintainer email="maintainer@example.com">SIMTOFLY</maintainer><license>MIT</license>
+<buildtool_depend>ament_python</buildtool_depend>
+<exec_depend>python3-numpy</exec_depend><exec_depend>python3-opencv</exec_depend>
+<test_depend>python3-pytest</test_depend>
+<export><build_type>ament_python</build_type></export>
+</package>
