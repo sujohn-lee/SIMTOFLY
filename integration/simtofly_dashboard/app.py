@@ -62,7 +62,7 @@ class ProcessManager:
             return {k:p.poll() is None for k,p in self.procs.items()}
     def tail(self,k,lines=35):
         path=Path.home()/".ros/simtofly_dashboard/logs"/f"{k}.log"
-        try: return "\\n".join(path.read_text(errors="replace").splitlines()[-lines:])
+        try: return "\n".join(path.read_text(errors="replace").splitlines()[-lines:])
         except FileNotFoundError: return "No process log has been created yet."
     def run(self,cmd):
         shell=f"source {ROS}; test ! -f {GZ} || source {GZ}; test ! -f {WS} || source {WS}; "+cmd
@@ -233,7 +233,8 @@ def _center_gimbal(axis):
     st.session_state["g_"+axis]=0.0
     try:
         ros.gimbal(axis,0.0)
-        event("gimbal_center",axis=axis)\n        st.session_state["gimbal_status"]=f"{axis.title()} centered (0 degrees)."
+        event("gimbal_center",axis=axis)
+        st.session_state["gimbal_status"]=f"{axis.title()} centered (0 degrees)."
     except Exception as exc:
         st.session_state["gimbal_status"]=f"{axis.title()} center failed: {exc}"
 
@@ -242,13 +243,17 @@ def _reset_gimbal():
         st.session_state["g_"+axis]=0.0
     try:
         for axis in ("roll","pitch","yaw"): ros.gimbal(axis,0.0)
-        event("gimbal_reset")\n        st.session_state["gimbal_status"]="All gimbal axes commanded to zero."
+        event("gimbal_reset")
+        st.session_state["gimbal_status"]="All gimbal axes commanded to zero."
     except Exception as exc:
         st.session_state["gimbal_status"]=f"Gimbal reset failed: {exc}"
 
 def _send_gimbal(axis):
     try:
-        degrees=float(st.session_state["g_"+axis])\n        ros.gimbal(axis,degrees)\n        event("gimbal_command",axis=axis,degrees=degrees)\n        st.session_state["gimbal_status"]=f"{axis.title()} command sent."
+        degrees=float(st.session_state["g_"+axis])
+        ros.gimbal(axis,degrees)
+        event("gimbal_command",axis=axis,degrees=degrees)
+        st.session_state["gimbal_status"]=f"{axis.title()} command sent."
     except Exception as exc:
         st.session_state["gimbal_status"]=f"{axis.title()} command failed: {exc}"
 
@@ -414,7 +419,9 @@ elif page=="Tower Detection":
                 live_thermal_panel()
 
 elif page=="Gimbal Control":
-    st.header("Gimbal Control")\n    st.caption("ROS topics: /gimbal/cmd_roll, /gimbal/cmd_pitch, /gimbal/cmd_yaw. Gazebo movement requires the Gimbal Bridge to be running.")\n    if "gimbal_status" not in st.session_state: st.session_state["gimbal_status"]="Ready"
+    st.header("Gimbal Control")
+    st.caption("ROS topics: /gimbal/cmd_roll, /gimbal/cmd_pitch, /gimbal/cmd_yaw. Gazebo movement requires the Gimbal Bridge to be running.")
+    if "gimbal_status" not in st.session_state: st.session_state["gimbal_status"]="Ready"
     for axis in ("roll","pitch","yaw"):
         value=st.slider(axis.title(),-180.0,180.0,0.0,.5,key="g_"+axis,on_change=_publish_gimbal_slider,args=(axis,))
         a,b=st.columns(2)
