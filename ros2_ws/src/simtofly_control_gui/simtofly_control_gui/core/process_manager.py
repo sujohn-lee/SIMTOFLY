@@ -79,26 +79,42 @@ class ProcessManager:
         if p is None:
             self.log(f"[{key}] not currently tracked by this GUI.")
             return
+
+        # Send SIGINT first: ROS 2 launch treats it as an orderly shutdown
+        # request and propagates it to its managed ExecuteProcess children.
         try:
-            # start_new_session=True means the child tree shares this process group.
-            os.killpg(p.pid, signal.SIGTERM)
-            try:
-                p.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                self.log(f"[{key}] did not exit after SIGTERM; sending SIGKILL to process group.")
-                try: os.killpg(p.pid, signal.SIGKILL)
-                except ProcessLookupError: pass
-                try: p.wait(timeout=2)
-                except subprocess.TimeoutExpired: pass
+            if p.poll() is None:
+                os.killpg(p.pid, signal.SIGINT)
+                try:
+                    p.wait(timeout=12)
+                except subprocess.TimeoutExpired:
+                    self.log(f"[{key}] still active after SIGINT; sending SIGTERM.")
+                    try:
+                        os.killpg(p.pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+                    try:
+                        p.wait(timeout=4)
+                    except subprocess.TimeoutExpired:
+                        self.log(f"[{key}] still active after SIGTERM; sending SIGKILL.")
+                        try:
+                            os.killpg(p.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        try:
+                            p.wait(timeout=2)
+                        except subprocess.TimeoutExpired:
+                            pass
         except ProcessLookupError:
             pass
         except Exception as exc:
             self.log(f"[{key}] process-group stop error: {exc}")
+
         if p.poll() is not None:
             self._cleanup(key)
             self.log(f"[{key}] process group stopped.")
         else:
-            self.log(f"[{key}] parent process is still present; cleanup pass will check leftovers.")
+            self.log(f"[{key}] parent process is still present; retained for next cleanup check.")
 
     def refresh(self):
         for key, proc in list(self.processes.items()):
@@ -106,34 +122,14 @@ class ProcessManager:
                 self.log(f"[{key}] exited ({proc.returncode}).")
                 self._cleanup(key)
 
-    def _kill_orphan_matches(self):
-        """Terminate matching leftovers not reachable through tracked process groups."""
-        if not shutil_which("pkill"):
-            self.log("[cleanup] pkill is unavailable; skipped orphan-process cleanup.")
-            return
-        term = subprocess.run(["pkill", "-TERM", "-f", ORPHAN_PROCESS_PATTERN],
-                              text=True, capture_output=True)
-        if term.returncode not in (0, 1):
-            self.log(f"[cleanup] pkill SIGTERM returned {term.returncode}: {term.stderr.strip()}")
-        time.sleep(1.5)
-        kill = subprocess.run(["pkill", "-KILL", "-f", ORPHAN_PROCESS_PATTERN],
-                              text=True, capture_output=True)
-        if kill.returncode == 0:
-            self.log("[cleanup] SIGKILL sent to remaining matching Gazebo/ArduPilot/ROS services.")
-        elif kill.returncode == 1:
-            self.log("[cleanup] no matching leftover processes remained after SIGTERM.")
-        else:
-            self.log(f"[cleanup] pkill SIGKILL returned {kill.returncode}: {kill.stderr.strip()}")
-
     def stop_all(self):
+        """Stop only process groups started and tracked by this GUI.
+
+        Avoid broad pkill -f patterns: they can terminate unrelated ROS 2,
+        MAVROS, Gazebo or developer processes on the same machine.
+        """
         self.log("[STOP ALL] Stopping tracked SIMTOFLY process groups...")
         for key in list(self.processes):
             self.stop(key)
-        self.log("[STOP ALL] Running leftover Gazebo/ArduPilot/ROS process cleanup...")
-        self._kill_orphan_matches()
         self.refresh()
-        self.log("[STOP ALL] Cleanup sequence finished.")
-
-def shutil_which(command):
-    from shutil import which
-    return which(command)
+        self.log("[STOP ALL] Tracked-process shutdown sequence finished.")
