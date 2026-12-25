@@ -37,6 +37,12 @@ namespace systems {
 /// video data using gstreamer.
 ///
 /// Parameters
+///  <thermal_mode>       interpret input images as unsigned 16-bit L16 data
+///                       and colorize them for H.264 video output
+///  <thermal_min_temp>   lower thermal display bound in Kelvin (default 253.15)
+///  <thermal_max_temp>   upper thermal display bound in Kelvin (default 655.35)
+///  <thermal_resolution> Kelvin represented by one L16 count (default 0.01)
+///  <framerate>          appsrc frame rate override (default 30)
 ///  <udp_host>            the UDP host IP, defaults to 127.0.0.1
 ///  <udp_port>            the UDP port, defaults to 5600
 ///  <rtmp_location>       the RTMP location
