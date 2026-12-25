@@ -15,6 +15,7 @@ STREAM=IMAGE+"/enable_streaming"
 ZOOM="/model/gimbal/sensor/camera/zoom/cmd_zoom"
 THERMAL_IMAGE="/thermal_camera/image"
 THERMAL_INFO="/thermal_camera/camera_info"
+THERMAL_STREAM=THERMAL_IMAGE+"/enable_streaming"
 THERMAL_ZOOM="/model/gimbal/sensor/thermal_camera/zoom/cmd_zoom"
 VEL="/mavros/setpoint_velocity/cmd_vel_unstamped"
 
@@ -360,6 +361,7 @@ if page=="Integration":
         ros.stop_velocity()
         for key in ("tower_detector","gimbal_bridge","sitl"): pm.stop(key)
         gz(f"gz topic -t {STREAM} -m gz.msgs.Boolean -p 'data: 0'")
+        gz(f"gz topic -t {THERMAL_STREAM} -m gz.msgs.Boolean -p 'data: 0'")
         event("stop_all_managed")
         st.warning("Stopped only process groups started by this dashboard.")
     c1,c2,c3=st.columns(3)
@@ -406,15 +408,27 @@ if page=="Integration":
             except Exception as e: st.error(str(e))
         if st.button("Stop Gimbal Bridge",use_container_width=True): pm.stop("gimbal_bridge"); event("bridge_stop")
     with c3:
-        st.subheader("Camera stream")
+        st.subheader("QGroundControl video source")
+        qgc_camera=st.selectbox("Select camera for QGC",["RGB","Thermal"],key="qgc_video_camera")
+        qgc_stream=STREAM if qgc_camera=="RGB" else THERMAL_STREAM
+        qgc_port=5600 if qgc_camera=="RGB" else 5601
+        st.metric("Selected QGC UDP port",qgc_port)
+        st.caption("Apply controls only the Gazebo GStreamer output. ROS 2 image topics and dashboard previews remain independent.")
         if camera_source==CAMERA_GAZEBO:
-            st.caption("Active source: Gazebo camera via ROS 2 / Gazebo transport.")
-            if st.button("Enable Gazebo camera",use_container_width=True):
-                if gz(f"gz topic -t {STREAM} -m gz.msgs.Boolean -p 'data: 1'"): event("camera_stream",enabled=True,source=CAMERA_GAZEBO)
-            if st.button("Disable Gazebo camera",use_container_width=True):
-                gz(f"gz topic -t {STREAM} -m gz.msgs.Boolean -p 'data: 0'"); event("camera_stream",enabled=False,source=CAMERA_GAZEBO)
+            if st.button("Apply QGC camera selection",use_container_width=True):
+                other_stream=THERMAL_STREAM if qgc_camera=="RGB" else STREAM
+                ok_other=gz(f"gz topic -t {other_stream} -m gz.msgs.Boolean -p 'data: 0'")
+                ok_selected=gz(f"gz topic -t {qgc_stream} -m gz.msgs.Boolean -p 'data: 1'")
+                if ok_other and ok_selected:
+                    event("qgc_camera_selected",camera=qgc_camera,udp_port=qgc_port)
+                    st.success(f"{qgc_camera} GStreamer stream enabled.")
+            if st.button("Disable both QGC video streams",use_container_width=True):
+                gz(f"gz topic -t {STREAM} -m gz.msgs.Boolean -p 'data: 0'")
+                gz(f"gz topic -t {THERMAL_STREAM} -m gz.msgs.Boolean -p 'data: 0'")
+                event("qgc_video_streams_disabled")
         else:
-            st.info("Physical camera mode selected. Gazebo camera streaming controls are inactive.")
+            st.info("Physical camera mode selected. Gazebo QGC stream controls are inactive.")
+        st.caption(f"In QGC, set Video Source to UDP H.264 and UDP port to {qgc_port}. QGC's application setting is not changed automatically by this dashboard.")
     st.subheader("System health")
     for label,ok in [("ROS runtime",ros.ready),("MAVROS",bool(data["connected"])),("SITL process",bool(running.get("sitl"))),("Gimbal bridge",bool(running.get("gimbal_bridge"))),("RGB camera topic",IMAGE in data["topics"]),("Thermal camera topic",THERMAL_IMAGE in data["topics"]),("Tower detector",bool(running.get("tower_detector")))]:
         st.write(("🟢 " if ok else "⚪ ")+label)
