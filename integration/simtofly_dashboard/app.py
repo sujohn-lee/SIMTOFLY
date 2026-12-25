@@ -308,7 +308,8 @@ if page=="Integration":
     for label,ok in [("ROS runtime",ros.ready),("MAVROS",bool(data["connected"])),("SITL process",bool(running.get("sitl"))),("Gimbal bridge",bool(running.get("gimbal_bridge"))),("Camera topic",IMAGE in data["topics"]),("Tower detector",bool(running.get("tower_detector")))]:
         st.write(("🟢 " if ok else "⚪ ")+label)
     st.subheader("ROS topics"); st.code("\n".join(data["topics"][:100]) or "No topics discovered")
-    st.subheader("Recent process log"); st.code("\n".join(pm.logs[-30:]) or "No process events")
+    st.subheader("Recent process manager events"); st.code("\n".join(pm.logs[-30:]) or "No process events")
+    st.subheader("SITL / Gazebo launch output"); st.code(pm.tail("sitl") or "No launch output yet.")
 
 elif page=="Tower Detection":
     st.header("Tower Detection & Thermal Diagnosis")
