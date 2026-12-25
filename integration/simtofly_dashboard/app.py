@@ -57,7 +57,7 @@ class RosRuntime:
     """One persistent ROS 2 executor shared across Streamlit reruns."""
     def __init__(self):
         self.lock=threading.RLock(); self.ready=False; self.error=None
-        self.data={"connected":None,"armed":None,"mode":"UNKNOWN","position":None,"velocity":None,"altitude":None,"battery":None,"gps":None,"joints":{},"image":None,"topics":[]}
+        self.data={"connected":None,"armed":None,"mode":"UNKNOWN","position":None,"velocity":None,"altitude":None,"battery":None,"gps":None,"joints":{},"image":None,"annotated":None,"detections":None,"topics":[]}
         self.timer=None
     def start(self):
         if self.ready or self.error: return
@@ -67,7 +67,7 @@ class RosRuntime:
             from mavros_msgs.msg import State
             from geometry_msgs.msg import Twist,PoseStamped,TwistStamped
             from sensor_msgs.msg import BatteryState,NavSatFix,JointState,Image
-            from std_msgs.msg import Float64
+            from std_msgs.msg import Float64,String
             from cv_bridge import CvBridge
             if not rclpy.ok(): rclpy.init(args=None)
             self.node=rclpy.create_node("simtofly_streamlit_dashboard"); self.bridge=CvBridge()
@@ -80,7 +80,7 @@ class RosRuntime:
               self.node.create_subscription(BatteryState,"/mavros/battery",self.cb_bat,10),
               self.node.create_subscription(NavSatFix,"/mavros/global_position/global",self.cb_gps,10),
               self.node.create_subscription(JointState,"/world/iris_runway/model/iris_with_gimbal/model/gimbal/joint_state",self.cb_joint,10),
-              self.node.create_subscription(Image,IMAGE,self.cb_image,2)]
+              self.node.create_subscription(Image,IMAGE,self.cb_image,2),\n              self.node.create_subscription(Image,"/simtofly_yolo_tower/annotated",self.cb_annotated,2),\n              self.node.create_subscription(String,"/simtofly_yolo_tower/detections",self.cb_detections,10)]
             self.executor=MultiThreadedExecutor(); self.executor.add_node(self.node)
             self.thread=threading.Thread(target=self.executor.spin,daemon=True); self.thread.start()
             self.ready=True
@@ -107,7 +107,7 @@ class RosRuntime:
             if ok:
                 with self.lock: self.data["image"]=b.tobytes()
         except Exception: pass
-    def snapshot(self):
+    def cb_annotated(self,m):\n        self._store_image(m,"annotated")\n    def cb_detections(self,m):\n        try:\n            payload=json.loads(m.data)\n            with self.lock: self.data["detections"]=payload\n        except Exception: pass\n    def _store_image(self,m,key):\n        try:\n            import cv2\n            img=self.bridge.imgmsg_to_cv2(m,desired_encoding="bgr8"); ok,b=cv2.imencode(".jpg",img)\n            if ok:\n                with self.lock: self.data[key]=b.tobytes()\n        except Exception: pass\n    def snapshot(self):
         if not self.ready: self.start()
         with self.lock: return {**self.data,"joints":dict(self.data["joints"]),"topics":list(self.data["topics"])}
     def pulse(self,f=0,r=0,u=0,y=0,duration=.35):
@@ -222,8 +222,7 @@ elif page=="Tower Detection":
             except Exception as e: st.error(str(e))
         if st.button("Stop tower detector"): pm.stop("tower_detector"); event("detector_stop")
         st.write("Detector:", "RUNNING" if pm.running("tower_detector") else "STOPPED")
-        if data["image"]: st.image(data["image"],caption="Raw Gazebo RGB stream (unannotated image topic)")
-        else: st.info("Start simulation, bridge and camera stream for live frames.")
+        if data["annotated"]: st.image(data["annotated"],caption="YOLO annotated RGB stream")\n        elif data["image"]: st.image(data["image"],caption="Raw Gazebo RGB stream; waiting for detector output")\n        else: st.info("Start simulation, bridge and camera stream for live frames.")\n        if data["detections"]: st.json(data["detections"])
         st.caption("Launch defaults enable Tower and Insulator. Verify model metadata before enabling other classes.")
     with t2:
         image=st.file_uploader("RGB image",["png","jpg","jpeg"],key="rgb_image"); weights=st.file_uploader("Ultralytics model (.pt)",["pt"],key="rgb_weights"); confidence=st.slider("Confidence",.05,.95,.5,.05,key="rgb_conf")
