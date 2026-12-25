@@ -31,7 +31,7 @@ class MainWindow(QWidget):
         title.setStyleSheet("font-size:22px;font-weight:bold;padding:10px;")
         header.addWidget(title,1)
         self.stop_all_button=QPushButton("STOP ALL SERVICES")
-        self.stop_all_button.setToolTip("Stop SIMTOFLY-launched services and clean up remaining Gazebo, ArduPilot and ROS processes.")
+        self.stop_all_button.setToolTip("Stop process groups launched and tracked by this GUI. Unmanaged ROS/Gazebo processes are left untouched.")
         self.stop_all_button.setMinimumHeight(38)
         self.stop_all_button.setStyleSheet("QPushButton{background:#b3261e;color:white;font-weight:bold;padding:8px 14px;border-radius:5px;} QPushButton:hover{background:#8f1d18;}")
         self.stop_all_button.clicked.connect(self._confirm_stop_all)
@@ -42,7 +42,7 @@ class MainWindow(QWidget):
         self.timer=QTimer(self); self.timer.timeout.connect(self._tick); self.timer.start(50); self.process_timer=QTimer(self); self.process_timer.timeout.connect(self._refresh); self.process_timer.start(500)
     def _confirm_stop_all(self):
         answer=QMessageBox.question(self,"Stop all services",
-            "This will stop SIMTOFLY-managed process groups and terminate matching Gazebo, ArduPilot and ROS services. Continue?",
+            "This will stop only SIMTOFLY process groups started by this GUI (including its Gazebo, SITL, MAVROS and bridge children). Unmanaged ROS/Gazebo processes will not be touched. Continue?",
             QMessageBox.Yes|QMessageBox.No,QMessageBox.No)
         
         if answer == QMessageBox.Yes:
