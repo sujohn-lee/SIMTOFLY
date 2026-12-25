@@ -196,6 +196,12 @@ if page=="Integration":
     st.header("Integration")
     a,b=st.columns(2); ip=a.text_input("PC2 IPv4","192.168.1.115"); port=b.number_input("PC2 UDP port",1,65535,14551)
     st.code(f"--out=udp:{ip}:{port}")
+    if st.button("STOP ALL DASHBOARD-MANAGED SERVICES",type="primary",use_container_width=True):
+        ros.stop_velocity()
+        for key in ("tower_detector","gimbal_bridge","sitl"): pm.stop(key)
+        gz(f"gz topic -t {STREAM} -m gz.msgs.Boolean -p 'data: 0'")
+        event("stop_all_managed")
+        st.warning("Stopped only process groups started by this dashboard.")
     c1,c2,c3=st.columns(3)
     with c1:
         st.subheader("Gazebo + SITL")
@@ -360,7 +366,7 @@ elif page=="Gimbal Control":
 
 elif page=="Drone Control":
     st.header("Drone Control")
-    st.warning("No arm, takeoff or land commands. Each click sends a bounded velocity pulse; the backend automatically publishes zero velocity within 0.75 seconds. This is not continuous hold-to-move.")
+    st.warning("Use an appropriate ArduPilot mode (normally GUIDED) and confirm MAVROS is connected. No arm, takeoff or land commands are provided. Each click sends a bounded velocity pulse; the backend automatically publishes zero velocity within 0.75 seconds. This is not continuous hold-to-move.")
     a,b=st.columns(2); speed=a.slider("Translation speed m/s",.1,3.0,.5,.1); yaw=math.radians(b.slider("Yaw rate deg/s",5,90,20,5))
     actions=[("Forward",speed,0,0,0),("Backward",-speed,0,0,0),("Left",0,speed,0,0),("Right",0,-speed,0,0),("Up",0,0,speed,0),("Down",0,0,-speed,0),("Yaw left",0,0,0,yaw),("Yaw right",0,0,0,-yaw)]
     cols=st.columns(4)
