@@ -373,7 +373,7 @@ def _publish_gimbal_slider(axis):
 
 st.markdown("<style>.block-container{padding-top:1rem;max-width:1600px}[data-testid=stMetric]{background:rgba(128,128,128,.07);padding:10px;border-radius:8px}</style>",unsafe_allow_html=True)
 st.title("SIMTOFLY | Integrated Control Station")
-st.caption("v0.4.0 · RGB-to-thermal hotspot diagnosis · ROS 2 Humble / Gazebo Harmonic")
+st.caption("v0.4.1 · Physical RGB + TC001 live diagnosis · RGB-to-thermal hotspot analysis")
 m=st.columns(5)
 m[0].metric("ROS runtime","READY" if ros.ready else "WAITING")
 m[1].metric("MAVROS","CONNECTED" if data["connected"] else "OFFLINE")
@@ -655,7 +655,7 @@ elif page=="Tower Detection":
 
     with t3:
         st.subheader("Manual RGB → Thermal coordinate transformation")
-        st.caption("Gazebo live fusion test. The six controls are empirical alignment parameters, not camera calibration values.")
+        st.caption("Gazebo and physical live fusion. The six controls are empirical alignment parameters, not camera calibration values.")
         if "_registration_profiles" not in st.session_state:
             profile_path=Path.home()/".ros/simtofly_dashboard/rgb_thermal_profiles.json"
             defaults={
