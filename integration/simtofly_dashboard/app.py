@@ -801,6 +801,11 @@ elif page=="Tower Detection":
                                 selected_class_id=st.selectbox("YOLO class ID for thermal hotspot diagnosis",class_options,index=(class_options.index(1) if 1 in class_options else 0),format_func=lambda cid:f"ID {cid} — {class_names.get(str(cid),'Class '+str(cid))}",key="physical_registration_selected_class_id")
                                 selected=[d for d in detections if int(d.get("class_id",-1))==int(selected_class_id)]
                                 st.caption(f"RGB detections: {len(detections)} · Selected class detections: {len(selected)}")
+                                overlay_cols=st.columns(2)
+                                with overlay_cols[0]:
+                                    show_component_roi=st.checkbox("Show component ROI rectangle (cyan)",value=False,key="physical_show_component_roi_rectangle")
+                                with overlay_cols[1]:
+                                    show_hotspot_boxes=st.checkbox("Show detected hotspot rectangles (yellow)",value=True,key="physical_show_hotspot_rectangles")
                                 pipeline=ThermalDiagnosisPipeline(threshold,area,warn,critical)
                                 rows=[]
                                 for detection in selected:
@@ -815,7 +820,8 @@ elif page=="Tower Detection":
                                     x1,y1,x2,y2=roi_box
                                     roi=thermal_array[y1:y2,x1:x2]
                                     if roi.size==0: continue
-                                    cv2.rectangle(thermal_bgr,(x1,y1),(x2-1,y2-1),(255,255,0),2)
+                                    if show_component_roi:
+                                        cv2.rectangle(thermal_bgr,(x1,y1),(x2-1,y2-1),(255,255,0),2)
                                     frame=ThermalFrame(roi,source="physical_tc001_latest_roi",metadata={"unit":"degC","rgb_frame_index":payload.get("frame_index"),"thermal_frame_index":latest["thermal_frame_index"]})
                                     analysis=pipeline.process(frame)
                                     roi_max_c=float(np.max(roi))
@@ -847,7 +853,8 @@ elif page=="Tower Detection":
                                     hot=[]
                                     for h,d in zip(analysis.hotspots,analysis.diagnoses):
                                         hx,hy,hw,hh=h.bbox_xywh
-                                        cv2.rectangle(thermal_bgr,(x1+hx,y1+hy),(x1+hx+hw,y1+hy+hh),(0,255,255),2)
+                                        if show_hotspot_boxes:
+                                            cv2.rectangle(thermal_bgr,(x1+hx,y1+hy),(x1+hx+hw,y1+hy+hh),(0,255,255),2)
                                         hot.append({"id":h.hotspot_id,"max_C":round(h.max_temperature_c,2),"mean_C":round(h.mean_temperature_c,2),"delta_C":round(d.delta_temperature_c,2) if d.delta_temperature_c is not None else None,"severity":d.severity})
                                     rows.append({"class_id":detection.get("class_id"),"component":detection.get("class_name"),"confidence":detection.get("confidence"),"thermal_roi_xyxy":list(roi_box),"rgb_age_ms":round(roi_age_ms,1),"roi_max_C":round(float(np.max(roi)),2),"roi_mean_C":round(float(np.mean(roi)),2),"hotspots":len(analysis.hotspots),"hotspot_details":hot})
                                 left,right=st.columns(2)
