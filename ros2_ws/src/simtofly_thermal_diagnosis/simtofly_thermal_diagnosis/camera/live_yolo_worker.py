@@ -58,8 +58,11 @@ class PhysicalYoloWorker:
                 args = {"source": latest["frame"], "conf": self.confidence, "imgsz": self.image_size, "verbose": False, "classes": self.class_ids}
                 if self.device:
                     args["device"] = self.device
+                inference_started = time.monotonic()
                 result = self.model.predict(**args)[0]
+                inference_completed = time.monotonic()
                 annotated = result.plot()
+                postprocess_started = time.monotonic()
                 detections = []
                 if result.boxes is not None:
                     for box in result.boxes:
@@ -68,7 +71,10 @@ class PhysicalYoloWorker:
                         detections.append({"class_id": cid, "class_name": self.names.get(cid, str(cid)), "confidence": round(float(box.conf[0].detach().cpu().item()), 5), "bbox_xyxy": bbox})
                 payload = {
                     "capture_monotonic": float(latest["timestamp"]),
-                    "inference_completed_monotonic": time.monotonic(),
+                    "inference_started_monotonic": inference_started,
+                    "inference_completed_monotonic": inference_completed,
+                    "yolo_inference_ms": (inference_completed - inference_started) * 1000.0,
+                    "postprocess_ms": (time.monotonic() - postprocess_started) * 1000.0,
                     "frame_index": int(latest["index"]),
                     "image_width": int(latest["frame"].shape[1]),
                     "image_height": int(latest["frame"].shape[0]),
