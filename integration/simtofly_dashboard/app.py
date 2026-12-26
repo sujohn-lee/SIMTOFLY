@@ -777,8 +777,20 @@ elif page=="Tower Detection":
                             st.info("Waiting for the first physical RGB YOLO result.")
                         else:
                             source_timestamp=float(payload.get("capture_monotonic",0.0))
-                            age_ms=(time.monotonic()-source_timestamp)*1000.0 if source_timestamp>0 else float("inf")
-                            st.metric("RGB detection age",f"{age_ms:.1f} ms" if source_timestamp>0 else "Unavailable",delta=f"limit {max_detection_age_ms} ms",delta_color="inverse")
+                            now_monotonic=time.monotonic()
+                            age_ms=(now_monotonic-source_timestamp)*1000.0 if source_timestamp>0 else float("inf")
+                            inference_started=float(payload.get("inference_started_monotonic",0.0))
+                            inference_completed=float(payload.get("inference_completed_monotonic",0.0))
+                            yolo_ms=float(payload.get("yolo_inference_ms",0.0))
+                            pre_yolo_ms=max(0.0,(inference_started-source_timestamp)*1000.0) if source_timestamp>0 and inference_started>0 else 0.0
+                            postprocess_ms=float(payload.get("postprocess_ms",0.0))
+                            processing_ms=(inference_completed-source_timestamp)*1000.0 if source_timestamp>0 and inference_completed>0 else 0.0
+                            st.metric("RGB detection age · capture to now",f"{age_ms:.1f} ms" if source_timestamp>0 else "Unavailable",delta=f"limit {max_detection_age_ms} ms",delta_color="inverse")
+                            timing_cols=st.columns(4)
+                            timing_cols[0].metric("Frame wait / pre-YOLO",f"{pre_yolo_ms:.1f} ms")
+                            timing_cols[1].metric("YOLO inference",f"{yolo_ms:.1f} ms")
+                            timing_cols[2].metric("Post-processing",f"{postprocess_ms:.1f} ms")
+                            timing_cols[3].metric("Capture → YOLO result",f"{processing_ms:.1f} ms")
                             if source_timestamp<=0 or age_ms>float(max_detection_age_ms):
                                 st.warning("RGB detection expired. Waiting for a newer YOLO result.")
                             else:
@@ -806,6 +818,12 @@ elif page=="Tower Detection":
                                     cv2.rectangle(thermal_bgr,(x1,y1),(x2-1,y2-1),(255,255,0),2)
                                     frame=ThermalFrame(roi,source="physical_tc001_latest_roi",metadata={"unit":"degC","rgb_frame_index":payload.get("frame_index"),"thermal_frame_index":latest["thermal_frame_index"]})
                                     analysis=pipeline.process(frame)
+                                    roi_max_c=float(np.max(roi))
+                                    component_label=str(detection.get("class_name","object"))
+                                    temperature_label=f"{component_label}: {roi_max_c:.1f} C"
+                                    label_y=max(18,y1-7)
+                                    cv2.putText(thermal_bgr,temperature_label,(x1,label_y),cv2.FONT_HERSHEY_SIMPLEX,0.48,(255,255,255),2,cv2.LINE_AA)
+                                    cv2.putText(thermal_bgr,temperature_label,(x1,label_y),cv2.FONT_HERSHEY_SIMPLEX,0.48,(0,0,0),1,cv2.LINE_AA)
                                     hot=[]
                                     for h,d in zip(analysis.hotspots,analysis.diagnoses):
                                         hx,hy,hw,hh=h.bbox_xywh
@@ -813,10 +831,19 @@ elif page=="Tower Detection":
                                         hot.append({"id":h.hotspot_id,"max_C":round(h.max_temperature_c,2),"mean_C":round(h.mean_temperature_c,2),"delta_C":round(d.delta_temperature_c,2) if d.delta_temperature_c is not None else None,"severity":d.severity})
                                     rows.append({"class_id":detection.get("class_id"),"component":detection.get("class_name"),"confidence":detection.get("confidence"),"thermal_roi_xyxy":list(roi_box),"rgb_age_ms":round(roi_age_ms,1),"roi_max_C":round(float(np.max(roi)),2),"roi_mean_C":round(float(np.mean(roi)),2),"hotspots":len(analysis.hotspots),"hotspot_details":hot})
                                 left,right=st.columns(2)
-                                with left:
-                                    if annotated is not None: st.image(cv2.cvtColor(annotated,cv2.COLOR_BGR2RGB),caption="Physical RGB · YOLO annotated",use_container_width=True)
-                                with right:
-                                    st.image(cv2.cvtColor(thermal_bgr,cv2.COLOR_BGR2RGB),caption="Physical TC001 · ROIs (cyan) / hotspots (yellow)",use_container_width=True)
+                                if annotated is not None:
+                                    display_width=int(annotated.shape[1])
+                                    display_height=int(annotated.shape[0])
+                                    thermal_display=cv2.resize(thermal_bgr,(display_width,display_height),interpolation=cv2.INTER_NEAREST)
+                                    with left:
+                                        st.image(cv2.cvtColor(annotated,cv2.COLOR_BGR2RGB),caption="Physical RGB · YOLO annotated",use_container_width=True)
+                                    with right:
+                                        st.image(cv2.cvtColor(thermal_display,cv2.COLOR_BGR2RGB),caption="Physical TC001 · component ROI temperatures / hotspots",use_container_width=True)
+                                else:
+                                    with left:
+                                        st.info("Waiting for annotated RGB frame.")
+                                    with right:
+                                        st.image(cv2.cvtColor(thermal_bgr,cv2.COLOR_BGR2RGB),caption="Physical TC001 · component ROI temperatures / hotspots",use_container_width=True)
                                 if rows: st.dataframe(rows,use_container_width=True,hide_index=True)
                                 else: st.info("No valid detections for the selected class in the latest YOLO result.")
                         st.caption(f"Camera frame ages · RGB {(time.monotonic()-latest['rgb_timestamp'])*1000.0:.0f} ms · thermal {(time.monotonic()-latest['thermal_timestamp'])*1000.0:.0f} ms. Thermal age is informational only; no thermal-age rejection gate is applied.")
