@@ -9,7 +9,7 @@ cd ~/SIMTOFLY
 python3 -m pip install --user -r integration/simtofly_dashboard/requirements.txt
 source /opt/ros/humble/setup.bash
 cd ~/SIMTOFLY/ros2_ws
-colcon build --symlink-install --packages-up-to simtofly_control_gui simtofly_thermal_diagnosis
+colcon build --symlink-install --packages-up-to simtofly_control_gui simtofly_thermal_diagnosis simtofly_yolo_tower
 source ~/SIMTOFLY/ros2_ws/install/setup.bash
 ros2 run simtofly_control_gui control_gui
 ```
