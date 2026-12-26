@@ -700,6 +700,37 @@ elif page=="Tower Detection":
             profile_path.write_text(json.dumps(st.session_state["_registration_profiles"],indent=2),encoding="utf-8")
             st.success(f"Saved {profile_name} registration parameters.")
         st.divider()
+        if camera_source==CAMERA_PHYSICAL:
+            physical_classes=st.text_input("Physical-camera YOLO classes","Tower,Insulator,Conductor",key="physical_yolo_classes")
+            start_col,stop_col=st.columns(2)
+            if start_col.button("Start physical dual-camera diagnosis",type="primary",use_container_width=True):
+                try:
+                    model_path=st.session_state.get("live_yolo_model_path","").strip()
+                    if not model_path or not Path(model_path).is_file():
+                        raise RuntimeError("Upload a YOLO .pt model in Tower Detection → ROS live detector first.")
+                    from simtofly_thermal_diagnosis.camera.live_camera_pair import LiveCameraPair
+                    from simtofly_thermal_diagnosis.camera.live_yolo_worker import PhysicalYoloWorker
+                    pair=st.session_state.get("simtofly_live_pair")
+                    if pair is None or not pair.is_open:
+                        pair=LiveCameraPair(rgb_device=st.session_state.get("dashboard_rgb_camera_device","/dev/v4l/by-id/usb-Alpha_Imaging_Tech._Corp._WN_Camera-video-index0"),thermal_device=st.session_state.get("dashboard_tc001_camera_device","/dev/v4l/by-id/usb-Generic_USB_Camera_200901010001-video-index0"),fps=15)
+                        pair.open()
+                        st.session_state.simtofly_live_pair=pair
+                    old_worker=st.session_state.get("physical_yolo_worker")
+                    if old_worker is not None: old_worker.close()
+                    worker=PhysicalYoloWorker(pair,model_path,enabled_classes=physical_classes)
+                    worker.start()
+                    st.session_state.physical_yolo_worker=worker
+                    st.success("Physical RGB + TC001 acquisition and YOLO worker started.")
+                except Exception as exc:
+                    st.error(f"Could not start physical diagnosis: {type(exc).__name__}: {exc}")
+            if stop_col.button("Stop physical diagnosis",use_container_width=True):
+                worker=st.session_state.get("physical_yolo_worker")
+                if worker is not None: worker.close()
+                st.session_state.physical_yolo_worker=None
+                pair=st.session_state.get("simtofly_live_pair")
+                if pair is not None: pair.close()
+                st.session_state.simtofly_live_pair=None
+                st.info("Physical RGB and thermal capture stopped.")
         @st.fragment(run_every="200ms")
         def live_registration_panel():
             st.markdown("**Live RGB detection → latest thermal image → hotspot analysis**")
