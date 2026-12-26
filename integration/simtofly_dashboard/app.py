@@ -777,17 +777,25 @@ elif page=="Tower Detection":
                                             continue
                                         frame=ThermalFrame(roi,source="gazebo_latest_l16_roi",metadata={"unit":"degC","detection_class":detection.get("class_name","unknown")})
                                         analysis=pipeline.process(frame)
+                                        hotspot_details=[]
                                         for hotspot,diagnosis in zip(analysis.hotspots,analysis.diagnoses):
                                             hx,hy,hw,hh=hotspot.bbox_xywh
                                             cv2.rectangle(thermal_bgr,(x1+hx,y1+hy),(x1+hx+hw,y1+hy+hh),(0,255,255),2)
+                                            hotspot_details.append({
+                                                "id":hotspot.hotspot_id,
+                                                "max_C":round(hotspot.max_temperature_c,2),
+                                                "mean_C":round(hotspot.mean_temperature_c,2),
+                                                "delta_C":(round(diagnosis.delta_temperature_c,2) if diagnosis.delta_temperature_c is not None else None),
+                                                "severity":diagnosis.severity})
                                         detection_rows.append({
                                             "component":detection.get("class_name","unknown"),
                                             "confidence":detection.get("confidence"),
                                             "thermal_roi_xyxy":[x1,y1,x2,y2],
+                                            "rgb_detection_age_at_roi_ms":round(roi_detection_age_ms,1),
                                             "roi_max_C":round(float(np.max(roi)),2),
                                             "roi_mean_C":round(float(np.mean(roi)),2),
                                             "hotspots":len(analysis.hotspots),
-                                            "severities":[item.severity for item in analysis.diagnoses]})
+                                            "hotspot_details":hotspot_details})
                                     rgb_col,thermal_col=st.columns(2)
                                     with rgb_col:
                                         if rgb_bgr is not None:
