@@ -695,9 +695,7 @@ elif page=="Tower Detection":
             snap=ros.snapshot()
             payload=snap.get("detections")
             thermal_values=snap.get("thermal_temperature_c")
-            annotated_bytes=snap.get("annotated") or snap.get("image")
-            if annotated_bytes is not None:
-                st.image(annotated_bytes,caption="RGB camera / latest YOLO annotated frame",use_container_width=True)
+            annotated_bytes=snap.get("annotated")
             if payload is None:
                 st.info("Waiting for /simtofly_yolo_tower/detections. Start the ROS live detector and verify the YOLO model.")
             elif thermal_values is None:
@@ -721,11 +719,15 @@ elif page=="Tower Detection":
                     elif detection_age_ms>float(max_detection_age_ms):
                         st.warning("RGB detection expired. Waiting for a newer YOLO result; the thermal camera continues capturing.")
                     else:
-                        rgb_buffer=np.frombuffer(annotated_bytes,np.uint8) if annotated_bytes is not None else None
+                        annotated_matches=(snap.get("annotated_stamp_ns")==source_stamp_ns)
+                        rgb_buffer=np.frombuffer(annotated_bytes,np.uint8) if annotated_bytes is not None and annotated_matches else None
                         rgb_bgr=cv2.imdecode(rgb_buffer,cv2.IMREAD_COLOR) if rgb_buffer is not None else None
+                        rgb_shape=(int(payload.get("image_height",0)),int(payload.get("image_width",0)))
+                        if min(rgb_shape)<=0 and rgb_bgr is not None:
+                            rgb_shape=rgb_bgr.shape[:2]
                         thermal_array=np.asarray(thermal_values,dtype=np.float32)
-                        if rgb_bgr is None:
-                            st.warning("RGB preview frame is unavailable; cannot determine source image dimensions.")
+                        if min(rgb_shape)<=0:
+                            st.warning("YOLO payload does not contain valid RGB image dimensions.")
                         else:
                             thermal_bgr=cv2.applyColorMap(
                                 cv2.normalize(thermal_array,None,0,255,cv2.NORM_MINMAX).astype(np.uint8),
@@ -746,7 +748,7 @@ elif page=="Tower Detection":
                                         continue
                                     thermal_bbox=transform_bbox_xyxy(
                                         bbox,
-                                        rgb_bgr.shape[:2],
+                                        rgb_shape,
                                         thermal_array.shape[:2],
                                         offset_x_px=values["offset_x_px"],
                                         offset_y_px=values["offset_y_px"],
@@ -786,7 +788,10 @@ elif page=="Tower Detection":
                                         "severities":[item.severity for item in analysis.diagnoses]})
                                 rgb_col,thermal_col=st.columns(2)
                                 with rgb_col:
-                                    st.image(rgb_bgr[:,:,::-1],caption="RGB source frame",use_container_width=True)
+                                    if rgb_bgr is not None:
+                                        st.image(rgb_bgr[:,:,::-1],caption="RGB frame matching YOLO detection",use_container_width=True)
+                                    else:
+                                        st.info("Waiting for the annotated RGB frame with the same capture timestamp as the YOLO result.")
                                 with thermal_col:
                                     st.image(thermal_bgr[:,:,::-1],caption="Latest thermal image · transformed ROI (cyan) / hotspots (yellow)",use_container_width=True)
                                 if detection_rows:
