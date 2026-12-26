@@ -1,4 +1,4 @@
-"""SIMTOFLY v0.4.0 integrated Streamlit control station."""
+"""SIMTOFLY v0.4.1 integrated Streamlit control station."""
 import json,math,os,signal,subprocess,sys,threading,time,uuid,csv,io,shlex,tempfile
 from pathlib import Path
 import streamlit as st
@@ -6,7 +6,7 @@ import streamlit as st
 ROOT=Path.home()/"SIMTOFLY"
 THERMAL_ROOT=ROOT/"ros2_ws/src/simtofly_thermal_diagnosis"
 if str(THERMAL_ROOT) not in sys.path: sys.path.insert(0,str(THERMAL_ROOT))
-st.set_page_config(page_title="SIMTOFLY v0.4.0",page_icon="🚁",layout="wide")
+st.set_page_config(page_title="SIMTOFLY v0.4.1",page_icon="🚁",layout="wide")
 ROS=Path("/opt/ros/humble/setup.bash")
 GZ=ROOT/"gz_ws/install/setup.bash"
 WS=ROOT/"ros2_ws/install/setup.bash"
@@ -553,47 +553,60 @@ elif page=="Tower Detection":
             st.success(f"Snapshot saved: {target}")
         st.caption("Launch defaults enable Tower and Insulator. Verify model metadata before enabling other classes.")
     with t2:
-        source=("Live RGB + TC001 cameras" if camera_source==CAMERA_PHYSICAL else "Upload temperature_frame.npy")
         st.caption("Camera Source: "+camera_source)
-        threshold=st.number_input("Hotspot threshold °C",28.0,step=.5); area=st.number_input("Minimum area pixels",1,10000,4); warn=st.number_input("Warning delta °C",5.0,step=.5); critical=st.number_input("Critical delta °C",10.0,step=.5)
+        st.subheader("Offline thermal diagnosis · temperature_frame.npy")
+        st.caption("This upload is always available, including when Physical Live Cameras is selected. The uploaded matrix is analyzed independently of the live camera stream.")
+        f=st.file_uploader("Upload temperature matrix .npy (Celsius)",type=["npy"],key="thermal_npy")
+        threshold=st.number_input("Hotspot threshold °C",28.0,step=.5,key="thermal_diag_threshold")
+        area=st.number_input("Minimum area pixels",1,10000,4,key="thermal_diag_min_area")
+        warn=st.number_input("Warning delta °C",5.0,step=.5,key="thermal_diag_warning_delta")
+        critical=st.number_input("Critical delta °C",10.0,step=.5,key="thermal_diag_critical_delta")
         from simtofly_thermal_diagnosis.pipeline import ThermalDiagnosisPipeline
         from simtofly_thermal_diagnosis.processing.visualizer import render_thermal
-        if source=="Upload temperature_frame.npy":
-            f=st.file_uploader("Temperature matrix .npy (Celsius)",["npy"],key="thermal_npy")
-            if f:
-                try:
-                    import numpy as np
-                    from simtofly_thermal_diagnosis.interfaces.models import ThermalFrame
-                    frame=ThermalFrame(np.load(io.BytesIO(f.getvalue()),allow_pickle=False),source=f.name,metadata={"unit":"degC"})
-                    result=ThermalDiagnosisPipeline(threshold,area,warn,critical).process(frame)
-                    st.image(render_thermal(frame.temperature_c,result.hotspots))
-                    a,b,c=st.columns(3); a.metric("Maximum",f"{result.statistics['max_c']:.2f} °C"); b.metric("Mean",f"{result.statistics['mean_c']:.2f} °C"); c.metric("Hotspots",len(result.hotspots))
-                    rows=[{"id":h.hotspot_id,"area_px":h.area_pixels,"max_C":d.max_temperature_c,"severity":d.severity,"delta_C":d.delta_temperature_c,"message":d.message} for h,d in zip(result.hotspots,result.diagnoses)]
-                    st.dataframe(rows,use_container_width=True,hide_index=True); st.download_button("Download JSON report",json.dumps(rows,indent=2,default=str),file_name="thermal_diagnosis.json")
-                except Exception as e: st.error(f"{type(e).__name__}: {e}")
-            else: st.info("Upload the temperature_frame.npy matrix in Celsius.")
+        if critical<=warn:
+            st.error("Critical delta must be greater than warning delta.")
+        elif f is not None:
+            try:
+                import numpy as np
+                from simtofly_thermal_diagnosis.interfaces.models import ThermalFrame
+                values=np.load(io.BytesIO(f.getvalue()),allow_pickle=False)
+                if values.ndim!=2 or values.size==0:
+                    raise ValueError("Expected a non-empty 2D temperature matrix.")
+                if not np.issubdtype(values.dtype,np.number):
+                    raise ValueError("The .npy matrix must contain numeric temperature values.")
+                if not np.isfinite(values).all():
+                    raise ValueError("The .npy matrix contains NaN or infinite values.")
+                frame=ThermalFrame(values.astype(np.float32),source=f.name,metadata={"unit":"degC"})
+                result=ThermalDiagnosisPipeline(threshold,area,warn,critical).process(frame)
+                st.image(render_thermal(frame.temperature_c,result.hotspots),caption="Offline NPY thermal analysis",use_container_width=True)
+                a,b,c=st.columns(3)
+                a.metric("Maximum",f"{result.statistics['max_c']:.2f} °C")
+                b.metric("Mean",f"{result.statistics['mean_c']:.2f} °C")
+                c.metric("Hotspots",len(result.hotspots))
+                rows=[{"id":h.hotspot_id,"area_px":h.area_pixels,"max_C":d.max_temperature_c,"severity":d.severity,"delta_C":d.delta_temperature_c,"message":d.message} for h,d in zip(result.hotspots,result.diagnoses)]
+                st.dataframe(rows,use_container_width=True,hide_index=True)
+                st.download_button("Download JSON report",json.dumps(rows,indent=2,default=str),file_name="thermal_diagnosis.json",key="thermal_npy_report")
+            except Exception as e:
+                st.error(f"NPY analysis failed: {type(e).__name__}: {e}")
         else:
-            st.caption("The two cameras are acquired sequentially and are not hardware-synchronized or geometrically registered.")
-            # rgb_device=st.text_input("RGB camera device","/dev/video2"); 
-            # thermal_device=st.text_input("TC001 thermal device","/dev/video0")
-            rgb_device = st.text_input(
+            st.info("Choose a temperature_frame.npy file to run offline thermal analysis.")
+
+        if camera_source==CAMERA_PHYSICAL:
+            st.divider()
+            st.subheader("Physical live diagnosis · RGB + TC001")
+            st.caption("Live camera acquisition runs independently of the offline NPY uploader above. The two cameras are not hardware-synchronized or geometrically registered.")
+            rgb_device=st.text_input(
                 "RGB camera device",
-                value=(
-                    "/dev/v4l/by-id/"
-                    "usb-Alpha_Imaging_Tech._Corp._WN_Camera-video-index0"
-                ),
+                value="/dev/v4l/by-id/usb-Alpha_Imaging_Tech._Corp._WN_Camera-video-index0",
                 key="dashboard_rgb_camera_device",
             )
-
-            thermal_device = st.text_input(
+            thermal_device=st.text_input(
                 "TC001 thermal device",
-                value=(
-                    "/dev/v4l/by-id/"
-                    "usb-Generic_USB_Camera_200901010001-video-index0"
-                ),
+                value="/dev/v4l/by-id/usb-Generic_USB_Camera_200901010001-video-index0",
                 key="dashboard_tc001_camera_device",
             )
-            if "simtofly_live_pair" not in st.session_state: st.session_state.simtofly_live_pair=None
+            if "simtofly_live_pair" not in st.session_state:
+                st.session_state.simtofly_live_pair=None
             a,b=st.columns(2)
             if a.button("Start live RGB + TC001"):
                 try:
@@ -604,13 +617,17 @@ elif page=="Tower Detection":
                         pair.open()
                         st.session_state.simtofly_live_pair=pair
                     st.success("Both camera devices are open.")
-                except Exception as e: st.session_state.simtofly_live_pair=None; st.error(f"{type(e).__name__}: {e}")
+                except Exception as e:
+                    st.session_state.simtofly_live_pair=None
+                    st.error(f"{type(e).__name__}: {e}")
             if b.button("Stop live cameras"):
                 worker=st.session_state.get("physical_yolo_worker")
-                if worker is not None: worker.close()
+                if worker is not None:
+                    worker.close()
                 st.session_state.physical_yolo_worker=None
-                pair=st.session_state.simtofly_live_pair
-                if pair is not None: pair.close()
+                pair=st.session_state.get("simtofly_live_pair")
+                if pair is not None:
+                    pair.close()
                 st.session_state.simtofly_live_pair=None
             if st.session_state.simtofly_live_pair is not None:
                 @st.fragment(run_every="100ms")
@@ -622,16 +639,11 @@ elif page=="Tower Detection":
                     try:
                         import cv2
                         import numpy as np
-                        from simtofly_thermal_diagnosis.pipeline import ThermalDiagnosisPipeline
                         latest=pair.read_latest(timeout=1.5)
                         rgb_bgr=latest["rgb_bgr"]
-                        decoded=latest["thermal_decoded"]
-                        frame=decoded.thermal_frame
+                        frame=latest["thermal_decoded"].thermal_frame
                         result=ThermalDiagnosisPipeline(threshold,area,warn,critical).process(frame)
                         rgb=cv2.cvtColor(rgb_bgr,cv2.COLOR_BGR2RGB)
-
-                        # Fast OpenCV thermal rendering avoids the much slower
-                        # Matplotlib figure creation used for offline reports.
                         values=np.asarray(frame.temperature_c,dtype=np.float32)
                         normalized=cv2.normalize(values,None,0,255,cv2.NORM_MINMAX)
                         thermal_bgr=cv2.applyColorMap(normalized.astype(np.uint8),cv2.COLORMAP_INFERNO)
@@ -639,10 +651,11 @@ elif page=="Tower Detection":
                             x,y,w,h=hot.bbox_xywh
                             cv2.rectangle(thermal_bgr,(int(x),int(y)),(int(x+w),int(y+h)),(255,255,0),2)
                         thermal_img=cv2.cvtColor(thermal_bgr,cv2.COLOR_BGR2RGB)
-
                         left,right=st.columns(2)
-                        with left: st.image(rgb,caption="RGB camera · direct capture",use_container_width=True)
-                        with right: st.image(thermal_img,caption="TC001 thermal · direct capture",use_container_width=True)
+                        with left:
+                            st.image(rgb,caption="RGB camera · direct capture",use_container_width=True)
+                        with right:
+                            st.image(thermal_img,caption="TC001 thermal · direct capture",use_container_width=True)
                         now=time.monotonic()
                         rgb_age_ms=max(0.0,(now-latest["rgb_timestamp"])*1000.0)
                         thermal_age_ms=max(0.0,(now-latest["thermal_timestamp"])*1000.0)
@@ -659,12 +672,10 @@ elif page=="Tower Detection":
                         rows=[{"id":h.hotspot_id,"area_px":h.area_pixels,"max_C":d.max_temperature_c,"severity":d.severity,"delta_C":d.delta_temperature_c,"message":d.message} for h,d in zip(result.hotspots,result.diagnoses)]
                         st.dataframe(rows,use_container_width=True,hide_index=True)
                     except TimeoutError as e:
-                        # Wait for the first frame without treating startup delay as failure.
                         st.info(str(e))
                     except Exception as e:
                         st.error(f"Live camera read/analysis failed: {type(e).__name__}: {e}")
                 live_thermal_panel()
-
     with t3:
         st.subheader("Manual RGB → Thermal coordinate transformation")
         st.caption("Gazebo and physical live fusion. The six controls are empirical alignment parameters, not camera calibration values.")
