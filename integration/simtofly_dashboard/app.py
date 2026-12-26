@@ -384,7 +384,7 @@ st.divider()
 page=st.sidebar.radio("SIMTOFLY modules",["Integration","Tower Detection","Gimbal Control","Drone Control","History & Output"])
 CAMERA_GAZEBO="Gazebo Simulation Cameras (ROS 2)"
 CAMERA_PHYSICAL="Physical Live Cameras (Direct Acquisition)"
-camera_source=st.sidebar.radio("Camera Source",[CAMERA_GAZEBO,CAMERA_PHYSICAL],key="camera_source")
+camera_source=st.sidebar.radio("Camera Source",[CAMERA_PHYSICAL,CAMERA_GAZEBO],key="camera_source")
 previous_camera_source=st.session_state.get("_previous_camera_source")
 if previous_camera_source is not None and previous_camera_source != camera_source:
     old_pair=st.session_state.get("simtofly_live_pair")
@@ -598,8 +598,12 @@ elif page=="Tower Detection":
             if a.button("Start live RGB + TC001"):
                 try:
                     from simtofly_thermal_diagnosis.camera.live_camera_pair import LiveCameraPair
-                    pair=LiveCameraPair(rgb_device=rgb_device,thermal_device=thermal_device,fps=15)
-                    pair.open(); st.session_state.simtofly_live_pair=pair; st.success("Both camera devices opened.")
+                    pair=st.session_state.get("simtofly_live_pair")
+                    if pair is None or not pair.is_open:
+                        pair=LiveCameraPair(rgb_device=rgb_device,thermal_device=thermal_device,fps=15)
+                        pair.open()
+                        st.session_state.simtofly_live_pair=pair
+                    st.success("Both camera devices are open.")
                 except Exception as e: st.session_state.simtofly_live_pair=None; st.error(f"{type(e).__name__}: {e}")
             if b.button("Stop live cameras"):
                 worker=st.session_state.get("physical_yolo_worker")
