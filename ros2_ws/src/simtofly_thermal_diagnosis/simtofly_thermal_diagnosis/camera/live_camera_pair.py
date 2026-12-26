@@ -166,6 +166,11 @@ class LiveCameraPair:
                     self._thermal_error = f"{type(exc).__name__}: {exc}"
                 self._stop_event.wait(0.05)
 
+    def latest_rgb(self):
+        """Return latest RGB frame metadata without waiting for thermal."""
+        with self._lock:
+            return None if self._rgb_latest is None else dict(self._rgb_latest)
+
     def read_latest(self, timeout: float = 1.5) -> dict:
         """Return the newest independent RGB and thermal frames.
 
