@@ -1,4 +1,4 @@
-"""SIMTOFLY v0.3.9 integrated Streamlit control station."""
+"""SIMTOFLY v0.4.0 integrated Streamlit control station."""
 import json,math,os,signal,subprocess,sys,threading,time,uuid,csv,io,shlex,tempfile
 from pathlib import Path
 import streamlit as st
@@ -6,7 +6,7 @@ import streamlit as st
 ROOT=Path.home()/"SIMTOFLY"
 THERMAL_ROOT=ROOT/"ros2_ws/src/simtofly_thermal_diagnosis"
 if str(THERMAL_ROOT) not in sys.path: sys.path.insert(0,str(THERMAL_ROOT))
-st.set_page_config(page_title="SIMTOFLY v0.3.9",page_icon="🚁",layout="wide")
+st.set_page_config(page_title="SIMTOFLY v0.4.0",page_icon="🚁",layout="wide")
 ROS=Path("/opt/ros/humble/setup.bash")
 GZ=ROOT/"gz_ws/install/setup.bash"
 WS=ROOT/"ros2_ws/install/setup.bash"
@@ -112,7 +112,7 @@ class RosRuntime:
     """One persistent ROS 2 executor shared across Streamlit reruns."""
     def __init__(self):
         self.lock=threading.RLock(); self.ready=False; self.error=None
-        self.data={"connected":None,"armed":None,"mode":"UNKNOWN","position":None,"velocity":None,"altitude":None,"battery":None,"gps":None,"joints":{},"image":None,"thermal_image":None,"annotated":None,"detections":None,"topics":[]}
+        self.data={"connected":None,"armed":None,"mode":"UNKNOWN","position":None,"velocity":None,"altitude":None,"battery":None,"gps":None,"joints":{},"image":None,"thermal_image":None,"annotated":None,"detections":None,"detection_received_monotonic":None,"thermal_temperature_c":None,"thermal_stamp_ns":None,"sim_time_ns":None,"rgb_stamp_ns":None,"annotated_stamp_ns":None,"topics":[]}
         self.timer=None
         self.camera_subs=[]
         self.camera_source_enabled=None
@@ -125,6 +125,7 @@ class RosRuntime:
             from geometry_msgs.msg import Twist,PoseStamped,TwistStamped
             from sensor_msgs.msg import BatteryState,NavSatFix,JointState,Image
             from std_msgs.msg import Float64,String
+            from rosgraph_msgs.msg import Clock
             try:
                 from cv_bridge import CvBridge
                 self.bridge=CvBridge()
@@ -145,7 +146,8 @@ class RosRuntime:
               self.node.create_subscription(BatteryState,"/mavros/battery",self.cb_bat,10),
               self.node.create_subscription(NavSatFix,"/mavros/global_position/global",self.cb_gps,10),
               self.node.create_subscription(JointState,"/world/iris_runway/model/iris_with_gimbal/model/gimbal/joint_state",self.cb_joint,10),
-              self.node.create_subscription(String,"/simtofly_yolo_tower/detections",self.cb_detections,10)]
+              self.node.create_subscription(String,"/simtofly_yolo_tower/detections",self.cb_detections,10),
+              Clock,"/clock",self.cb_clock,10)]
             # Camera subscriptions are enabled later by the global Camera Source selector.
             # MAVROS and flight-control subscriptions remain active in both modes.
             self.executor=MultiThreadedExecutor(); self.executor.add_node(self.node)
@@ -167,13 +169,19 @@ class RosRuntime:
         with self.lock: self.data["gps"]={"lat":m.latitude,"lon":m.longitude,"alt":m.altitude}
     def cb_joint(self,m):
         with self.lock: self.data["joints"]={n:float(v) for n,v in zip(m.name,m.position)}
+    def cb_clock(self,m):
+        stamp=m.clock
+        with self.lock: self.data["sim_time_ns"]=int(stamp.sec)*1_000_000_000+int(stamp.nanosec)
     def cb_image(self,m):
         if self.bridge is None: return
         try:
             import cv2
             img=self.bridge.imgmsg_to_cv2(m,desired_encoding="bgr8"); ok,b=cv2.imencode(".jpg",img)
             if ok:
-                with self.lock: self.data["image"]=b.tobytes()
+                stamp_ns=int(m.header.stamp.sec)*1_000_000_000+int(m.header.stamp.nanosec)
+                with self.lock:
+                    self.data["image"]=b.tobytes()
+                    self.data["rgb_stamp_ns"]=stamp_ns
         except Exception: pass
     def cb_thermal_image(self,m):
         """Render native Gazebo L16 temperatures for the dashboard preview."""
@@ -184,6 +192,11 @@ class RosRuntime:
             import numpy as np
             img=self.bridge.imgmsg_to_cv2(m,desired_encoding="passthrough")
             if img.ndim == 2 and img.dtype == np.uint16:
+                temperature_c=img.astype(np.float32)*0.01-273.15
+                thermal_stamp_ns=int(m.header.stamp.sec)*1_000_000_000+int(m.header.stamp.nanosec)
+                with self.lock:
+                    self.data["thermal_temperature_c"]=temperature_c.copy()
+                    self.data["thermal_stamp_ns"]=thermal_stamp_ns
                 # Match the L16 Kelvin scaling configured in model.sdf.
                 temp_k=img.astype(np.float32)*0.01
                 gray=np.clip(
@@ -209,7 +222,9 @@ class RosRuntime:
     def cb_detections(self,m):
         try:
             payload=json.loads(m.data)
-            with self.lock: self.data["detections"]=payload
+            with self.lock:
+                self.data["detections"]=payload
+                self.data["detection_received_monotonic"]=time.monotonic()
         except Exception: pass
     def _store_image(self,m,key):
         if self.bridge is None: return
@@ -217,7 +232,10 @@ class RosRuntime:
             import cv2
             img=self.bridge.imgmsg_to_cv2(m,desired_encoding="bgr8"); ok,b=cv2.imencode(".jpg",img)
             if ok:
-                with self.lock: self.data[key]=b.tobytes()
+                stamp_ns=int(m.header.stamp.sec)*1_000_000_000+int(m.header.stamp.nanosec)
+                with self.lock:
+                    self.data[key]=b.tobytes()
+                    self.data["annotated_stamp_ns" if key=="annotated" else "rgb_stamp_ns"]=stamp_ns
         except Exception: pass
     def set_camera_source(self,enabled):
         """Enable ROS camera subscriptions only for the Gazebo camera source."""
@@ -355,7 +373,7 @@ def _publish_gimbal_slider(axis):
 
 st.markdown("<style>.block-container{padding-top:1rem;max-width:1600px}[data-testid=stMetric]{background:rgba(128,128,128,.07);padding:10px;border-radius:8px}</style>",unsafe_allow_html=True)
 st.title("SIMTOFLY | Integrated Control Station")
-st.caption("v0.3.9 · Streamlit Main GUI · ROS 2 Humble / Gazebo Harmonic")
+st.caption("v0.4.0 · RGB-to-thermal hotspot diagnosis · ROS 2 Humble / Gazebo Harmonic")
 m=st.columns(5)
 m[0].metric("ROS runtime","READY" if ros.ready else "WAITING")
 m[1].metric("MAVROS","CONNECTED" if data["connected"] else "OFFLINE")
@@ -476,7 +494,7 @@ if page=="Integration":
 
 elif page=="Tower Detection":
     st.header("Tower Detection & Thermal Diagnosis")
-    t1,t2,t3=st.tabs(["ROS live detector","RGB file inference","Thermal diagnosis"])
+    t1,t2,t3,t4=st.tabs(["ROS live detector","RGB file inference","Thermal diagnosis","RGB → Thermal Registration"])
     with t1:
         c=st.columns(3); conf=c[0].slider("Confidence",.05,.95,.35,.05); size=c[1].selectbox("Image size",[320,480,640,800,1024],2); allc=c[2].checkbox("Publish all classes",True)
         model=st.text_input("Required YOLO model path (.pt)"); classes=st.text_input("Enabled classes","Tower,Insulator")
@@ -623,6 +641,150 @@ elif page=="Tower Detection":
                         st.error(f"Live camera read/analysis failed: {type(e).__name__}: {e}")
                 live_thermal_panel()
 
+    with t4:
+        st.subheader("Manual RGB → Thermal coordinate transformation")
+        st.caption("Gazebo live fusion test. The six controls are empirical alignment parameters, not camera calibration values.")
+        if "_registration_profiles" not in st.session_state:
+            profile_path=Path.home()/".ros/simtofly_dashboard/rgb_thermal_profiles.json"
+            defaults={
+                "Near (~3 m)":{"offset_x_px":0.0,"offset_y_px":0.0,"scale_x":1.0,"scale_y":1.0,"rotation_deg":0.0,"roi_margin_percent":10.0},
+                "Medium (~5 m)":{"offset_x_px":0.0,"offset_y_px":0.0,"scale_x":1.0,"scale_y":1.0,"rotation_deg":0.0,"roi_margin_percent":10.0},
+                "Far (~8 m)":{"offset_x_px":0.0,"offset_y_px":0.0,"scale_x":1.0,"scale_y":1.0,"rotation_deg":0.0,"roi_margin_percent":10.0},
+            }
+            try:
+                if profile_path.exists():
+                    loaded=json.loads(profile_path.read_text(encoding="utf-8"))
+                    for name in defaults:
+                        if isinstance(loaded.get(name),dict):
+                            defaults[name].update({k:float(v) for k,v in loaded[name].items() if k in defaults[name]})
+            except Exception as exc:
+                st.warning(f"Could not load saved registration profiles: {exc}")
+            st.session_state["_registration_profiles"]=defaults
+        profile_name=st.selectbox("Inspection-distance profile",["Near (~3 m)","Medium (~5 m)","Far (~8 m)"],key="registration_profile")
+        profile_values=st.session_state["_registration_profiles"][profile_name]
+        profile_key=profile_name.split()[0].lower()
+        slider_specs=[
+            ("Horizontal offset (thermal px)","offset_x_px",-200.0,200.0,1.0),
+            ("Vertical offset (thermal px)","offset_y_px",-200.0,200.0,1.0),
+            ("Horizontal scale","scale_x",0.50,2.00,0.01),
+            ("Vertical scale","scale_y",0.50,2.00,0.01),
+            ("Rotation (degrees)","rotation_deg",-15.0,15.0,0.1),
+            ("ROI margin (%)","roi_margin_percent",0.0,50.0,1.0),
+        ]
+        values={}
+        left_controls,right_controls=st.columns(2)
+        for index,(label,param,minimum,maximum,step) in enumerate(slider_specs):
+            key=f"registration_{profile_key}_{param}"
+            if key not in st.session_state:
+                st.session_state[key]=float(profile_values[param])
+            column=left_controls if index%2==0 else right_controls
+            with column:
+                values[param]=st.slider(label,minimum,maximum,step=step,key=key)
+        max_detection_age_ms=st.number_input("Maximum RGB detection age (ms)",50,2000,300,50,key="registration_max_detection_age_ms")
+        if st.button("Save current profile",key="save_registration_profile"):
+            st.session_state["_registration_profiles"][profile_name]={k:float(v) for k,v in values.items()}
+            profile_path=Path.home()/".ros/simtofly_dashboard/rgb_thermal_profiles.json"
+            profile_path.parent.mkdir(parents=True,exist_ok=True)
+            profile_path.write_text(json.dumps(st.session_state["_registration_profiles"],indent=2),encoding="utf-8")
+            st.success(f"Saved {profile_name} registration parameters.")
+        st.divider()
+        st.markdown("**Live RGB detection → latest thermal image → hotspot analysis**")
+        if camera_source!=CAMERA_GAZEBO:
+            st.info("The first v0.4.0 registration test is connected to the Gazebo ROS 2 camera source. Physical-camera YOLO worker integration is a separate follow-up; the existing direct RGB + TC001 preview remains available.")
+        else:
+            snap=ros.snapshot()
+            payload=snap.get("detections")
+            thermal_values=snap.get("thermal_temperature_c")
+            annotated_bytes=snap.get("annotated") or snap.get("image")
+            if annotated_bytes is not None:
+                st.image(annotated_bytes,caption="RGB camera / latest YOLO annotated frame",use_container_width=True)
+            if payload is None:
+                st.info("Waiting for /simtofly_yolo_tower/detections. Start the ROS live detector and verify the YOLO model.")
+            elif thermal_values is None:
+                st.info("Waiting for native L16 thermal frames on /thermal_camera/image.")
+            else:
+                import numpy as np
+                import cv2
+                from simtofly_thermal_diagnosis.registration.manual_transform import transform_bbox_xyxy
+                from simtofly_thermal_diagnosis.interfaces.models import ThermalFrame
+                from simtofly_thermal_diagnosis.pipeline import ThermalDiagnosisPipeline
+                stamp=payload.get("stamp",{})
+                source_stamp_ns=int(stamp.get("sec",0))*1_000_000_000+int(stamp.get("nanosec",0))
+                current_sim_ns=snap.get("sim_time_ns")
+                if not source_stamp_ns or not current_sim_ns:
+                    st.warning("Cannot validate RGB detection age yet. Waiting for valid RGB and Gazebo /clock timestamps.")
+                else:
+                    detection_age_ms=(int(current_sim_ns)-source_stamp_ns)/1_000_000.0
+                    st.metric("RGB detection age",f"{detection_age_ms:.1f} ms",delta=f"limit {max_detection_age_ms} ms",delta_color="inverse")
+                    if detection_age_ms<0:
+                        st.warning("RGB detection timestamp is ahead of the current simulation clock; skipping this result.")
+                    elif detection_age_ms>float(max_detection_age_ms):
+                        st.warning("RGB detection expired. Waiting for a newer YOLO result; the thermal camera continues capturing.")
+                    else:
+                        rgb_buffer=np.frombuffer(annotated_bytes,np.uint8) if annotated_bytes is not None else None
+                        rgb_bgr=cv2.imdecode(rgb_buffer,cv2.IMREAD_COLOR) if rgb_buffer is not None else None
+                        thermal_array=np.asarray(thermal_values,dtype=np.float32)
+                        if rgb_bgr is None:
+                            st.warning("RGB preview frame is unavailable; cannot determine source image dimensions.")
+                        else:
+                            thermal_bgr=cv2.applyColorMap(
+                                cv2.normalize(thermal_array,None,0,255,cv2.NORM_MINMAX).astype(np.uint8),
+                                cv2.COLORMAP_INFERNO)
+                            threshold_c=st.number_input("Hotspot threshold (°C)",-40.0,300.0,28.0,0.5,key="registration_hotspot_threshold")
+                            min_area=st.number_input("Minimum hotspot area (pixels)",1,10000,4,1,key="registration_min_area")
+                            warning_delta=st.number_input("Warning temperature delta (°C)",0.0,100.0,5.0,0.5,key="registration_warning_delta")
+                            critical_delta=st.number_input("Critical temperature delta (°C)",0.1,150.0,10.0,0.5,key="registration_critical_delta")
+                            if critical_delta<=warning_delta:
+                                st.error("Critical temperature delta must be greater than warning delta.")
+                            else:
+                                pipeline=ThermalDiagnosisPipeline(threshold_c,min_area,warning_delta,critical_delta)
+                                detection_rows=[]
+                                detections=payload.get("detections",[])
+                                for index,detection in enumerate(detections):
+                                    bbox=detection.get("bbox_xyxy")
+                                    if not bbox or len(bbox)!=4:
+                                        continue
+                                    thermal_bbox=transform_bbox_xyxy(
+                                        bbox,
+                                        rgb_bgr.shape[:2],
+                                        thermal_array.shape[:2],
+                                        offset_x_px=values["offset_x_px"],
+                                        offset_y_px=values["offset_y_px"],
+                                        scale_x=values["scale_x"],
+                                        scale_y=values["scale_y"],
+                                        rotation_deg=values["rotation_deg"],
+                                        roi_margin_percent=values["roi_margin_percent"])
+                                    if thermal_bbox is None:
+                                        continue
+                                    x1,y1,x2,y2=thermal_bbox
+                                    cv2.rectangle(thermal_bgr,(x1,y1),(x2-1,y2-1),(255,255,0),2)
+                                    roi=thermal_array[y1:y2,x1:x2]
+                                    if roi.size==0:
+                                        continue
+                                    frame=ThermalFrame(roi,source="gazebo_latest_l16_roi",metadata={"unit":"degC","detection_class":detection.get("class_name","unknown")})
+                                    analysis=pipeline.process(frame)
+                                    for hotspot,diagnosis in zip(analysis.hotspots,analysis.diagnoses):
+                                        hx,hy,hw,hh=hotspot.bbox_xywh
+                                        cv2.rectangle(thermal_bgr,(x1+hx,y1+hy),(x1+hx+hw,y1+hy+hh),(0,255,255),2)
+                                    detection_rows.append({
+                                        "component":detection.get("class_name","unknown"),
+                                        "confidence":detection.get("confidence"),
+                                        "thermal_roi_xyxy":[x1,y1,x2,y2],
+                                        "roi_max_C":round(float(np.max(roi)),2),
+                                        "roi_mean_C":round(float(np.mean(roi)),2),
+                                        "hotspots":len(analysis.hotspots),
+                                        "severities":[item.severity for item in analysis.diagnoses]})
+                                rgb_col,thermal_col=st.columns(2)
+                                with rgb_col:
+                                    st.image(rgb_bgr[:,:,::-1],caption="RGB source frame",use_container_width=True)
+                                with thermal_col:
+                                    st.image(thermal_bgr[:,:,::-1],caption="Latest thermal image · transformed ROI (cyan) / hotspots (yellow)",use_container_width=True)
+                                if detection_rows:
+                                    st.dataframe(detection_rows,use_container_width=True,hide_index=True)
+                                else:
+                                    st.info("No valid YOLO component detections are available in this frame.")
+                                st.caption("Thermal acquisition is independent. No thermal-frame age gate is applied; this uses the latest thermal image received by the dashboard.")
+                
 elif page=="Gimbal Control":
     st.header("Gimbal Control")
     st.caption("ROS topics: /gimbal/cmd_roll, /gimbal/cmd_pitch, /gimbal/cmd_yaw. Gazebo movement requires the Gimbal Bridge to be running.")
