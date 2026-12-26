@@ -777,7 +777,7 @@ elif page=="Tower Detection":
                                 class_names=payload.get("class_names",{})
                                 detections=payload.get("detections",[])
                                 class_options=sorted(int(k) for k in class_names.keys()) or sorted({int(d.get("class_id",-1)) for d in detections}) or [1]
-                                selected_class_id=st.selectbox("YOLO class ID for thermal hotspot diagnosis",class_options,index=(class_options.index(1) if 1 in class_options else 0),format_func=lambda cid:f"ID {cid} — {class_names.get(str(cid),chr(67)+chr(108)+chr(97)+chr(115)+chr(115)+chr(32)+str(cid))}",key="physical_registration_selected_class_id")
+                                selected_class_id=st.selectbox("YOLO class ID for thermal hotspot diagnosis",class_options,index=(class_options.index(1) if 1 in class_options else 0),format_func=lambda cid:f"ID {cid} — {class_names.get(str(cid),'Class '+str(cid))}",key="physical_registration_selected_class_id")
                                 selected=[d for d in detections if int(d.get("class_id",-1))==int(selected_class_id)]
                                 st.caption(f"RGB detections: {len(detections)} · Selected class detections: {len(selected)}")
                                 pipeline=ThermalDiagnosisPipeline(threshold,area,warn,critical)
@@ -810,7 +810,7 @@ elif page=="Tower Detection":
                                     st.image(cv2.cvtColor(thermal_bgr,cv2.COLOR_BGR2RGB),caption="Physical TC001 · ROIs (cyan) / hotspots (yellow)",use_container_width=True)
                                 if rows: st.dataframe(rows,use_container_width=True,hide_index=True)
                                 else: st.info("No valid detections for the selected class in the latest YOLO result.")
-                        st.caption(f"Camera frame ages · RGB {(time.monotonic()-latest[chr(114)+chr(103)+chr(98)+chr(95)+chr(116)+chr(105)+chr(109)+chr(101)+chr(115)+chr(116)+chr(97)+chr(109)+chr(112)])*1000.0:.0f} ms · thermal {(time.monotonic()-latest[chr(116)+chr(104)+chr(101)+chr(114)+chr(109)+chr(97)+chr(108)+chr(95)+chr(116)+chr(105)+chr(109)+chr(101)+chr(115)+chr(116)+chr(97)+chr(109)+chr(112)])*1000.0:.0f} ms. Thermal age is informational only; no thermal-age rejection gate is applied.")
+                        st.caption(f"Camera frame ages · RGB {(time.monotonic()-latest["rgb_timestamp"])*1000.0:.0f} ms · thermal {(time.monotonic()-latest["thermal_timestamp"])*1000.0:.0f} ms. Thermal age is informational only; no thermal-age rejection gate is applied.")
                     if worker.error: st.error("Physical YOLO worker: "+worker.error)
             else:
                 snap=ros.snapshot()
