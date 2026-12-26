@@ -757,6 +757,16 @@ elif page=="Tower Detection":
                                     if thermal_bbox is None:
                                         continue
                                     x1,y1,x2,y2=thermal_bbox
+                                    # Re-check at the ROI-processing boundary so this
+                                    # age includes YOLO and coordinate transformation.
+                                    roi_start_clock_ns=ros.snapshot().get("sim_time_ns")
+                                    if not roi_start_clock_ns:
+                                        st.warning("Gazebo clock unavailable at thermal ROI extraction; skipping this detection.")
+                                        break
+                                    roi_detection_age_ms=(int(roi_start_clock_ns)-source_stamp_ns)/1_000_000.0
+                                    if roi_detection_age_ms<0 or roi_detection_age_ms>float(max_detection_age_ms):
+                                        st.warning(f"RGB detection expired before thermal ROI extraction ({roi_detection_age_ms:.1f} ms). Waiting for a newer YOLO result.")
+                                        break
                                     cv2.rectangle(thermal_bgr,(x1,y1),(x2-1,y2-1),(255,255,0),2)
                                     roi=thermal_array[y1:y2,x1:x2]
                                     if roi.size==0:
