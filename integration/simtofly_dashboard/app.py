@@ -814,7 +814,7 @@ elif page=="Tower Detection":
                                     st.image(cv2.cvtColor(thermal_bgr,cv2.COLOR_BGR2RGB),caption="Physical TC001 · ROIs (cyan) / hotspots (yellow)",use_container_width=True)
                                 if rows: st.dataframe(rows,use_container_width=True,hide_index=True)
                                 else: st.info("No valid detections for the selected class in the latest YOLO result.")
-                        st.caption(f"Camera frame ages · RGB {(time.monotonic()-latest["rgb_timestamp"])*1000.0:.0f} ms · thermal {(time.monotonic()-latest["thermal_timestamp"])*1000.0:.0f} ms. Thermal age is informational only; no thermal-age rejection gate is applied.")
+                        st.caption(f"Camera frame ages · RGB {(time.monotonic()-latest['rgb_timestamp'])*1000.0:.0f} ms · thermal {(time.monotonic()-latest['thermal_timestamp'])*1000.0:.0f} ms. Thermal age is informational only; no thermal-age rejection gate is applied.")
                     if worker.error: st.error("Physical YOLO worker: "+worker.error)
             else:
                 snap=ros.snapshot()
