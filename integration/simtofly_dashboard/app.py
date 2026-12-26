@@ -389,6 +389,11 @@ previous_camera_source=st.session_state.get("_previous_camera_source")
 if previous_camera_source is not None and previous_camera_source != camera_source:
     old_pair=st.session_state.get("simtofly_live_pair")
     if old_pair is not None:
+        old_worker=st.session_state.get("physical_yolo_worker")
+        if old_worker is not None:
+            try: old_worker.close()
+            except Exception: pass
+        st.session_state.physical_yolo_worker=None
         try: old_pair.close()
         except Exception: pass
         st.session_state.simtofly_live_pair=None
@@ -597,6 +602,9 @@ elif page=="Tower Detection":
                     pair.open(); st.session_state.simtofly_live_pair=pair; st.success("Both camera devices opened.")
                 except Exception as e: st.session_state.simtofly_live_pair=None; st.error(f"{type(e).__name__}: {e}")
             if b.button("Stop live cameras"):
+                worker=st.session_state.get("physical_yolo_worker")
+                if worker is not None: worker.close()
+                st.session_state.physical_yolo_worker=None
                 pair=st.session_state.simtofly_live_pair
                 if pair is not None: pair.close()
                 st.session_state.simtofly_live_pair=None
@@ -772,7 +780,7 @@ elif page=="Tower Detection":
                                 selected_class_id=st.selectbox("YOLO class ID for thermal hotspot diagnosis",class_options,index=(class_options.index(1) if 1 in class_options else 0),format_func=lambda cid:f"ID {cid} — {class_names.get(str(cid),chr(67)+chr(108)+chr(97)+chr(115)+chr(115)+chr(32)+str(cid))}",key="physical_registration_selected_class_id")
                                 selected=[d for d in detections if int(d.get("class_id",-1))==int(selected_class_id)]
                                 st.caption(f"RGB detections: {len(detections)} · Selected class detections: {len(selected)}")
-                                pipeline=ThermalDiagnosisPipeline(28.0,4,5.0,10.0)
+                                pipeline=ThermalDiagnosisPipeline(threshold,area,warn,critical)
                                 rows=[]
                                 for detection in selected:
                                     bbox=detection.get("bbox_xyxy")
