@@ -147,7 +147,7 @@ class RosRuntime:
               self.node.create_subscription(NavSatFix,"/mavros/global_position/global",self.cb_gps,10),
               self.node.create_subscription(JointState,"/world/iris_runway/model/iris_with_gimbal/model/gimbal/joint_state",self.cb_joint,10),
               self.node.create_subscription(String,"/simtofly_yolo_tower/detections",self.cb_detections,10),
-              Clock,"/clock",self.cb_clock,10)]
+              self.node.create_subscription(Clock,"/clock",self.cb_clock,10)]
             # Camera subscriptions are enabled later by the global Camera Source selector.
             # MAVROS and flight-control subscriptions remain active in both modes.
             self.executor=MultiThreadedExecutor(); self.executor.add_node(self.node)
