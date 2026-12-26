@@ -688,117 +688,120 @@ elif page=="Tower Detection":
             profile_path.write_text(json.dumps(st.session_state["_registration_profiles"],indent=2),encoding="utf-8")
             st.success(f"Saved {profile_name} registration parameters.")
         st.divider()
-        st.markdown("**Live RGB detection → latest thermal image → hotspot analysis**")
-        if camera_source!=CAMERA_GAZEBO:
-            st.info("The first v0.4.0 registration test is connected to the Gazebo ROS 2 camera source. Physical-camera YOLO worker integration is a separate follow-up; the existing direct RGB + TC001 preview remains available.")
-        else:
-            snap=ros.snapshot()
-            payload=snap.get("detections")
-            thermal_values=snap.get("thermal_temperature_c")
-            annotated_bytes=snap.get("annotated")
-            if payload is None:
-                st.info("Waiting for /simtofly_yolo_tower/detections. Start the ROS live detector and verify the YOLO model.")
-            elif thermal_values is None:
-                st.info("Waiting for native L16 thermal frames on /thermal_camera/image.")
+        @st.fragment(run_every="200ms")
+        def live_registration_panel():
+            st.markdown("**Live RGB detection → latest thermal image → hotspot analysis**")
+            if camera_source!=CAMERA_GAZEBO:
+                st.info("The first v0.4.0 registration test is connected to the Gazebo ROS 2 camera source. Physical-camera YOLO worker integration is a separate follow-up; the existing direct RGB + TC001 preview remains available.")
             else:
-                import numpy as np
-                import cv2
-                from simtofly_thermal_diagnosis.registration.manual_transform import transform_bbox_xyxy
-                from simtofly_thermal_diagnosis.interfaces.models import ThermalFrame
-                from simtofly_thermal_diagnosis.pipeline import ThermalDiagnosisPipeline
-                stamp=payload.get("stamp",{})
-                source_stamp_ns=int(stamp.get("sec",0))*1_000_000_000+int(stamp.get("nanosec",0))
-                current_sim_ns=snap.get("sim_time_ns")
-                if not source_stamp_ns or not current_sim_ns:
-                    st.warning("Cannot validate RGB detection age yet. Waiting for valid RGB and Gazebo /clock timestamps.")
+                snap=ros.snapshot()
+                payload=snap.get("detections")
+                thermal_values=snap.get("thermal_temperature_c")
+                annotated_bytes=snap.get("annotated")
+                if payload is None:
+                    st.info("Waiting for /simtofly_yolo_tower/detections. Start the ROS live detector and verify the YOLO model.")
+                elif thermal_values is None:
+                    st.info("Waiting for native L16 thermal frames on /thermal_camera/image.")
                 else:
-                    detection_age_ms=(int(current_sim_ns)-source_stamp_ns)/1_000_000.0
-                    st.metric("RGB detection age",f"{detection_age_ms:.1f} ms",delta=f"limit {max_detection_age_ms} ms",delta_color="inverse")
-                    if detection_age_ms<0:
-                        st.warning("RGB detection timestamp is ahead of the current simulation clock; skipping this result.")
-                    elif detection_age_ms>float(max_detection_age_ms):
-                        st.warning("RGB detection expired. Waiting for a newer YOLO result; the thermal camera continues capturing.")
+                    import numpy as np
+                    import cv2
+                    from simtofly_thermal_diagnosis.registration.manual_transform import transform_bbox_xyxy
+                    from simtofly_thermal_diagnosis.interfaces.models import ThermalFrame
+                    from simtofly_thermal_diagnosis.pipeline import ThermalDiagnosisPipeline
+                    stamp=payload.get("stamp",{})
+                    source_stamp_ns=int(stamp.get("sec",0))*1_000_000_000+int(stamp.get("nanosec",0))
+                    current_sim_ns=snap.get("sim_time_ns")
+                    if not source_stamp_ns or not current_sim_ns:
+                        st.warning("Cannot validate RGB detection age yet. Waiting for valid RGB and Gazebo /clock timestamps.")
                     else:
-                        annotated_matches=(snap.get("annotated_stamp_ns")==source_stamp_ns)
-                        rgb_buffer=np.frombuffer(annotated_bytes,np.uint8) if annotated_bytes is not None and annotated_matches else None
-                        rgb_bgr=cv2.imdecode(rgb_buffer,cv2.IMREAD_COLOR) if rgb_buffer is not None else None
-                        rgb_shape=(int(payload.get("image_height",0)),int(payload.get("image_width",0)))
-                        if min(rgb_shape)<=0 and rgb_bgr is not None:
-                            rgb_shape=rgb_bgr.shape[:2]
-                        thermal_array=np.asarray(thermal_values,dtype=np.float32)
-                        if min(rgb_shape)<=0:
-                            st.warning("YOLO payload does not contain valid RGB image dimensions.")
+                        detection_age_ms=(int(current_sim_ns)-source_stamp_ns)/1_000_000.0
+                        st.metric("RGB detection age",f"{detection_age_ms:.1f} ms",delta=f"limit {max_detection_age_ms} ms",delta_color="inverse")
+                        if detection_age_ms<0:
+                            st.warning("RGB detection timestamp is ahead of the current simulation clock; skipping this result.")
+                        elif detection_age_ms>float(max_detection_age_ms):
+                            st.warning("RGB detection expired. Waiting for a newer YOLO result; the thermal camera continues capturing.")
                         else:
-                            thermal_bgr=cv2.applyColorMap(
-                                cv2.normalize(thermal_array,None,0,255,cv2.NORM_MINMAX).astype(np.uint8),
-                                cv2.COLORMAP_INFERNO)
-                            threshold_c=st.number_input("Hotspot threshold (°C)",-40.0,300.0,28.0,0.5,key="registration_hotspot_threshold")
-                            min_area=st.number_input("Minimum hotspot area (pixels)",1,10000,4,1,key="registration_min_area")
-                            warning_delta=st.number_input("Warning temperature delta (°C)",0.0,100.0,5.0,0.5,key="registration_warning_delta")
-                            critical_delta=st.number_input("Critical temperature delta (°C)",0.1,150.0,10.0,0.5,key="registration_critical_delta")
-                            if critical_delta<=warning_delta:
-                                st.error("Critical temperature delta must be greater than warning delta.")
+                            annotated_matches=(snap.get("annotated_stamp_ns")==source_stamp_ns)
+                            rgb_buffer=np.frombuffer(annotated_bytes,np.uint8) if annotated_bytes is not None and annotated_matches else None
+                            rgb_bgr=cv2.imdecode(rgb_buffer,cv2.IMREAD_COLOR) if rgb_buffer is not None else None
+                            rgb_shape=(int(payload.get("image_height",0)),int(payload.get("image_width",0)))
+                            if min(rgb_shape)<=0 and rgb_bgr is not None:
+                                rgb_shape=rgb_bgr.shape[:2]
+                            thermal_array=np.asarray(thermal_values,dtype=np.float32)
+                            if min(rgb_shape)<=0:
+                                st.warning("YOLO payload does not contain valid RGB image dimensions.")
                             else:
-                                pipeline=ThermalDiagnosisPipeline(threshold_c,min_area,warning_delta,critical_delta)
-                                detection_rows=[]
-                                detections=payload.get("detections",[])
-                                for index,detection in enumerate(detections):
-                                    bbox=detection.get("bbox_xyxy")
-                                    if not bbox or len(bbox)!=4:
-                                        continue
-                                    thermal_bbox=transform_bbox_xyxy(
-                                        bbox,
-                                        rgb_shape,
-                                        thermal_array.shape[:2],
-                                        offset_x_px=values["offset_x_px"],
-                                        offset_y_px=values["offset_y_px"],
-                                        scale_x=values["scale_x"],
-                                        scale_y=values["scale_y"],
-                                        rotation_deg=values["rotation_deg"],
-                                        roi_margin_percent=values["roi_margin_percent"])
-                                    if thermal_bbox is None:
-                                        continue
-                                    x1,y1,x2,y2=thermal_bbox
-                                    # Re-check at the ROI-processing boundary so this
-                                    # age includes YOLO and coordinate transformation.
-                                    roi_start_clock_ns=ros.snapshot().get("sim_time_ns")
-                                    if not roi_start_clock_ns:
-                                        st.warning("Gazebo clock unavailable at thermal ROI extraction; skipping this detection.")
-                                        break
-                                    roi_detection_age_ms=(int(roi_start_clock_ns)-source_stamp_ns)/1_000_000.0
-                                    if roi_detection_age_ms<0 or roi_detection_age_ms>float(max_detection_age_ms):
-                                        st.warning(f"RGB detection expired before thermal ROI extraction ({roi_detection_age_ms:.1f} ms). Waiting for a newer YOLO result.")
-                                        break
-                                    cv2.rectangle(thermal_bgr,(x1,y1),(x2-1,y2-1),(255,255,0),2)
-                                    roi=thermal_array[y1:y2,x1:x2]
-                                    if roi.size==0:
-                                        continue
-                                    frame=ThermalFrame(roi,source="gazebo_latest_l16_roi",metadata={"unit":"degC","detection_class":detection.get("class_name","unknown")})
-                                    analysis=pipeline.process(frame)
-                                    for hotspot,diagnosis in zip(analysis.hotspots,analysis.diagnoses):
-                                        hx,hy,hw,hh=hotspot.bbox_xywh
-                                        cv2.rectangle(thermal_bgr,(x1+hx,y1+hy),(x1+hx+hw,y1+hy+hh),(0,255,255),2)
-                                    detection_rows.append({
-                                        "component":detection.get("class_name","unknown"),
-                                        "confidence":detection.get("confidence"),
-                                        "thermal_roi_xyxy":[x1,y1,x2,y2],
-                                        "roi_max_C":round(float(np.max(roi)),2),
-                                        "roi_mean_C":round(float(np.mean(roi)),2),
-                                        "hotspots":len(analysis.hotspots),
-                                        "severities":[item.severity for item in analysis.diagnoses]})
-                                rgb_col,thermal_col=st.columns(2)
-                                with rgb_col:
-                                    if rgb_bgr is not None:
-                                        st.image(rgb_bgr[:,:,::-1],caption="RGB frame matching YOLO detection",use_container_width=True)
-                                    else:
-                                        st.info("Waiting for the annotated RGB frame with the same capture timestamp as the YOLO result.")
-                                with thermal_col:
-                                    st.image(thermal_bgr[:,:,::-1],caption="Latest thermal image · transformed ROI (cyan) / hotspots (yellow)",use_container_width=True)
-                                if detection_rows:
-                                    st.dataframe(detection_rows,use_container_width=True,hide_index=True)
+                                thermal_bgr=cv2.applyColorMap(
+                                    cv2.normalize(thermal_array,None,0,255,cv2.NORM_MINMAX).astype(np.uint8),
+                                    cv2.COLORMAP_INFERNO)
+                                threshold_c=st.number_input("Hotspot threshold (°C)",-40.0,300.0,28.0,0.5,key="registration_hotspot_threshold")
+                                min_area=st.number_input("Minimum hotspot area (pixels)",1,10000,4,1,key="registration_min_area")
+                                warning_delta=st.number_input("Warning temperature delta (°C)",0.0,100.0,5.0,0.5,key="registration_warning_delta")
+                                critical_delta=st.number_input("Critical temperature delta (°C)",0.1,150.0,10.0,0.5,key="registration_critical_delta")
+                                if critical_delta<=warning_delta:
+                                    st.error("Critical temperature delta must be greater than warning delta.")
                                 else:
-                                    st.info("No valid YOLO component detections are available in this frame.")
-                                st.caption("Thermal acquisition is independent. No thermal-frame age gate is applied; this uses the latest thermal image received by the dashboard.")
+                                    pipeline=ThermalDiagnosisPipeline(threshold_c,min_area,warning_delta,critical_delta)
+                                    detection_rows=[]
+                                    detections=payload.get("detections",[])
+                                    for index,detection in enumerate(detections):
+                                        bbox=detection.get("bbox_xyxy")
+                                        if not bbox or len(bbox)!=4:
+                                            continue
+                                        thermal_bbox=transform_bbox_xyxy(
+                                            bbox,
+                                            rgb_shape,
+                                            thermal_array.shape[:2],
+                                            offset_x_px=values["offset_x_px"],
+                                            offset_y_px=values["offset_y_px"],
+                                            scale_x=values["scale_x"],
+                                            scale_y=values["scale_y"],
+                                            rotation_deg=values["rotation_deg"],
+                                            roi_margin_percent=values["roi_margin_percent"])
+                                        if thermal_bbox is None:
+                                            continue
+                                        x1,y1,x2,y2=thermal_bbox
+                                        # Re-check at the ROI-processing boundary so this
+                                        # age includes YOLO and coordinate transformation.
+                                        roi_start_clock_ns=ros.snapshot().get("sim_time_ns")
+                                        if not roi_start_clock_ns:
+                                            st.warning("Gazebo clock unavailable at thermal ROI extraction; skipping this detection.")
+                                            break
+                                        roi_detection_age_ms=(int(roi_start_clock_ns)-source_stamp_ns)/1_000_000.0
+                                        if roi_detection_age_ms<0 or roi_detection_age_ms>float(max_detection_age_ms):
+                                            st.warning(f"RGB detection expired before thermal ROI extraction ({roi_detection_age_ms:.1f} ms). Waiting for a newer YOLO result.")
+                                            break
+                                        cv2.rectangle(thermal_bgr,(x1,y1),(x2-1,y2-1),(255,255,0),2)
+                                        roi=thermal_array[y1:y2,x1:x2]
+                                        if roi.size==0:
+                                            continue
+                                        frame=ThermalFrame(roi,source="gazebo_latest_l16_roi",metadata={"unit":"degC","detection_class":detection.get("class_name","unknown")})
+                                        analysis=pipeline.process(frame)
+                                        for hotspot,diagnosis in zip(analysis.hotspots,analysis.diagnoses):
+                                            hx,hy,hw,hh=hotspot.bbox_xywh
+                                            cv2.rectangle(thermal_bgr,(x1+hx,y1+hy),(x1+hx+hw,y1+hy+hh),(0,255,255),2)
+                                        detection_rows.append({
+                                            "component":detection.get("class_name","unknown"),
+                                            "confidence":detection.get("confidence"),
+                                            "thermal_roi_xyxy":[x1,y1,x2,y2],
+                                            "roi_max_C":round(float(np.max(roi)),2),
+                                            "roi_mean_C":round(float(np.mean(roi)),2),
+                                            "hotspots":len(analysis.hotspots),
+                                            "severities":[item.severity for item in analysis.diagnoses]})
+                                    rgb_col,thermal_col=st.columns(2)
+                                    with rgb_col:
+                                        if rgb_bgr is not None:
+                                            st.image(rgb_bgr[:,:,::-1],caption="RGB frame matching YOLO detection",use_container_width=True)
+                                        else:
+                                            st.info("Waiting for the annotated RGB frame with the same capture timestamp as the YOLO result.")
+                                    with thermal_col:
+                                        st.image(thermal_bgr[:,:,::-1],caption="Latest thermal image · transformed ROI (cyan) / hotspots (yellow)",use_container_width=True)
+                                    if detection_rows:
+                                        st.dataframe(detection_rows,use_container_width=True,hide_index=True)
+                                    else:
+                                        st.info("No valid YOLO component detections are available in this frame.")
+                                    st.caption("Thermal acquisition is independent. No thermal-frame age gate is applied; this uses the latest thermal image received by the dashboard.")
+        live_registration_panel()
                 
 elif page=="Gimbal Control":
     st.header("Gimbal Control")
