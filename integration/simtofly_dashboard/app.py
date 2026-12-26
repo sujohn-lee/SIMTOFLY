@@ -734,8 +734,76 @@ elif page=="Tower Detection":
         @st.fragment(run_every="200ms")
         def live_registration_panel():
             st.markdown("**Live RGB detection → latest thermal image → hotspot analysis**")
-            if camera_source!=CAMERA_GAZEBO:
-                st.info("The first v0.4.0 registration test is connected to the Gazebo ROS 2 camera source. Physical-camera YOLO worker integration is a separate follow-up; the existing direct RGB + TC001 preview remains available.")
+            if camera_source==CAMERA_PHYSICAL:
+                pair=st.session_state.get("simtofly_live_pair")
+                worker=st.session_state.get("physical_yolo_worker")
+                if pair is None or not pair.is_open or worker is None:
+                    st.info("Start physical dual-camera diagnosis above to acquire both cameras and run YOLO.")
+                else:
+                    snap=worker.snapshot()
+                    payload=snap.get("detections")
+                    annotated=snap.get("annotated_bgr")
+                    try:
+                        latest=pair.read_latest(timeout=0.05)
+                    except TimeoutError as exc:
+                        st.info(str(exc))
+                        latest=None
+                    if latest is not None:
+                        import numpy as np
+                        import cv2
+                        from simtofly_thermal_diagnosis.registration.manual_transform import transform_bbox_xyxy
+                        from simtofly_thermal_diagnosis.interfaces.models import ThermalFrame
+                        from simtofly_thermal_diagnosis.pipeline import ThermalDiagnosisPipeline
+                        thermal_array=np.asarray(latest["thermal_decoded"].thermal_frame.temperature_c,dtype=np.float32)
+                        thermal_bgr=cv2.applyColorMap(cv2.normalize(thermal_array,None,0,255,cv2.NORM_MINMAX).astype(np.uint8),cv2.COLORMAP_INFERNO)
+                        if payload is None:
+                            st.info("Waiting for the first physical RGB YOLO result.")
+                        else:
+                            source_timestamp=float(payload.get("capture_monotonic",0.0))
+                            age_ms=(time.monotonic()-source_timestamp)*1000.0 if source_timestamp>0 else float("inf")
+                            st.metric("RGB detection age",f"{age_ms:.1f} ms" if source_timestamp>0 else "Unavailable",delta=f"limit {max_detection_age_ms} ms",delta_color="inverse")
+                            if source_timestamp<=0 or age_ms>float(max_detection_age_ms):
+                                st.warning("RGB detection expired. Waiting for a newer YOLO result.")
+                            else:
+                                rgb_shape=(int(payload.get("image_height",0)),int(payload.get("image_width",0)))
+                                class_names=payload.get("class_names",{})
+                                detections=payload.get("detections",[])
+                                class_options=sorted(int(k) for k in class_names.keys()) or sorted({int(d.get("class_id",-1)) for d in detections}) or [1]
+                                selected_class_id=st.selectbox("YOLO class ID for thermal hotspot diagnosis",class_options,index=(class_options.index(1) if 1 in class_options else 0),format_func=lambda cid:f"ID {cid} — {class_names.get(str(cid),chr(67)+chr(108)+chr(97)+chr(115)+chr(115)+chr(32)+str(cid))}",key="physical_registration_selected_class_id")
+                                selected=[d for d in detections if int(d.get("class_id",-1))==int(selected_class_id)]
+                                st.caption(f"RGB detections: {len(detections)} · Selected class detections: {len(selected)}")
+                                pipeline=ThermalDiagnosisPipeline(28.0,4,5.0,10.0)
+                                rows=[]
+                                for detection in selected:
+                                    bbox=detection.get("bbox_xyxy")
+                                    if not bbox or len(bbox)!=4 or min(rgb_shape)<=0: continue
+                                    roi_box=transform_bbox_xyxy(bbox,rgb_shape,thermal_array.shape[:2],offset_x_px=values["offset_x_px"],offset_y_px=values["offset_y_px"],scale_x=values["scale_x"],scale_y=values["scale_y"],rotation_deg=values["rotation_deg"],roi_margin_percent=values["roi_margin_percent"])
+                                    if roi_box is None: continue
+                                    roi_age_ms=(time.monotonic()-source_timestamp)*1000.0
+                                    if roi_age_ms>float(max_detection_age_ms):
+                                        st.warning("RGB detection expired before thermal ROI extraction; skipping remaining detections.")
+                                        break
+                                    x1,y1,x2,y2=roi_box
+                                    roi=thermal_array[y1:y2,x1:x2]
+                                    if roi.size==0: continue
+                                    cv2.rectangle(thermal_bgr,(x1,y1),(x2-1,y2-1),(255,255,0),2)
+                                    frame=ThermalFrame(roi,source="physical_tc001_latest_roi",metadata={"unit":"degC","rgb_frame_index":payload.get("frame_index"),"thermal_frame_index":latest["thermal_frame_index"]})
+                                    analysis=pipeline.process(frame)
+                                    hot=[]
+                                    for h,d in zip(analysis.hotspots,analysis.diagnoses):
+                                        hx,hy,hw,hh=h.bbox_xywh
+                                        cv2.rectangle(thermal_bgr,(x1+hx,y1+hy),(x1+hx+hw,y1+hy+hh),(0,255,255),2)
+                                        hot.append({"id":h.hotspot_id,"max_C":round(h.max_temperature_c,2),"mean_C":round(h.mean_temperature_c,2),"delta_C":round(d.delta_temperature_c,2) if d.delta_temperature_c is not None else None,"severity":d.severity})
+                                    rows.append({"class_id":detection.get("class_id"),"component":detection.get("class_name"),"confidence":detection.get("confidence"),"thermal_roi_xyxy":list(roi_box),"rgb_age_ms":round(roi_age_ms,1),"roi_max_C":round(float(np.max(roi)),2),"roi_mean_C":round(float(np.mean(roi)),2),"hotspots":len(analysis.hotspots),"hotspot_details":hot})
+                                left,right=st.columns(2)
+                                with left:
+                                    if annotated is not None: st.image(cv2.cvtColor(annotated,cv2.COLOR_BGR2RGB),caption="Physical RGB · YOLO annotated",use_container_width=True)
+                                with right:
+                                    st.image(cv2.cvtColor(thermal_bgr,cv2.COLOR_BGR2RGB),caption="Physical TC001 · ROIs (cyan) / hotspots (yellow)",use_container_width=True)
+                                if rows: st.dataframe(rows,use_container_width=True,hide_index=True)
+                                else: st.info("No valid detections for the selected class in the latest YOLO result.")
+                        st.caption(f"Camera frame ages · RGB {(time.monotonic()-latest[chr(114)+chr(103)+chr(98)+chr(95)+chr(116)+chr(105)+chr(109)+chr(101)+chr(115)+chr(116)+chr(97)+chr(109)+chr(112)])*1000.0:.0f} ms · thermal {(time.monotonic()-latest[chr(116)+chr(104)+chr(101)+chr(114)+chr(109)+chr(97)+chr(108)+chr(95)+chr(116)+chr(105)+chr(109)+chr(101)+chr(115)+chr(116)+chr(97)+chr(109)+chr(112)])*1000.0:.0f} ms. Thermal age is informational only; no thermal-age rejection gate is applied.")
+                    if worker.error: st.error("Physical YOLO worker: "+worker.error)
             else:
                 snap=ros.snapshot()
                 payload=snap.get("detections")
