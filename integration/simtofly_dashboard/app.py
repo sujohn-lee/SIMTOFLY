@@ -497,7 +497,7 @@ elif page=="Tower Detection":
     t1,t2,t3,t4=st.tabs(["ROS live detector","RGB file inference","Thermal diagnosis","RGB → Thermal Registration"])
     with t1:
         c=st.columns(3); conf=c[0].slider("Confidence",.05,.95,.35,.05); size=c[1].selectbox("Image size",[320,480,640,800,1024],2); allc=c[2].checkbox("Publish all classes",True)
-        model=st.text_input("Required YOLO model path (.pt)"); classes=st.text_input("Enabled classes","Tower,Insulator")
+        model=st.text_input("Required YOLO model path (.pt)"); classes=st.text_input("Enabled classes","Tower,Insulator,Conductor")
         if st.button("Start tower detector",type="primary",disabled=(camera_source!=CAMERA_GAZEBO)):
             if not model.strip():
                 st.error("Enter the absolute path to the YOLO .pt weights. No model weights are bundled in this branch.")
@@ -744,7 +744,40 @@ elif page=="Tower Detection":
                                     pipeline=ThermalDiagnosisPipeline(threshold_c,min_area,warning_delta,critical_delta)
                                     detection_rows=[]
                                     detections=payload.get("detections",[])
-                                    for index,detection in enumerate(detections):
+                                    # The detector publishes the model's authoritative class-ID map.
+                                    # The selection filters diagnosis only; YOLO may still detect
+                                    # tower, insulator and conductor in the same RGB frame.
+                                    class_names=payload.get("class_names",{})
+                                    class_options=sorted(
+                                        int(class_id) for class_id in class_names.keys()
+                                    )
+                                    if not class_options:
+                                        class_options=sorted({
+                                            int(item.get("class_id",-1))
+                                            for item in detections
+                                            if item.get("class_id") is not None
+                                        })
+                                    if not class_options:
+                                        class_options=[1]
+                                    selected_class_id=st.selectbox(
+                                        "YOLO class ID for thermal hotspot diagnosis",
+                                        options=class_options,
+                                        index=(class_options.index(1) if 1 in class_options else 0),
+                                        format_func=lambda cid: (
+                                            f"ID {cid} — {class_names.get(str(cid), 'Class '+str(cid))}"
+                                        ),
+                                        key="registration_selected_class_id",
+                                    )
+                                    selected_detections=[
+                                        item for item in detections
+                                        if int(item.get("class_id",-1))==int(selected_class_id)
+                                    ]
+                                    st.caption(
+                                        f"YOLO detections in frame: {len(detections)} · "
+                                        f"Selected class detections: {len(selected_detections)} · "
+                                        f"Only selected-class bounding boxes are sent to thermal diagnosis."
+                                    )
+                                    for index,detection in enumerate(selected_detections):
                                         bbox=detection.get("bbox_xyxy")
                                         if not bbox or len(bbox)!=4:
                                             continue
@@ -788,6 +821,7 @@ elif page=="Tower Detection":
                                                 "delta_C":(round(diagnosis.delta_temperature_c,2) if diagnosis.delta_temperature_c is not None else None),
                                                 "severity":diagnosis.severity})
                                         detection_rows.append({
+                                            "class_id":int(detection.get("class_id",-1)),
                                             "component":detection.get("class_name","unknown"),
                                             "confidence":detection.get("confidence"),
                                             "thermal_roi_xyxy":[x1,y1,x2,y2],
@@ -807,7 +841,10 @@ elif page=="Tower Detection":
                                     if detection_rows:
                                         st.dataframe(detection_rows,use_container_width=True,hide_index=True)
                                     else:
-                                        st.info("No valid YOLO component detections are available in this frame.")
+                                        st.info(
+                                            f"No valid detections for selected class ID {selected_class_id} "
+                                            "are available in this RGB frame. Other YOLO classes are ignored."
+                                        )
                                     st.caption("Thermal acquisition is independent. No thermal-frame age gate is applied; this uses the latest thermal image received by the dashboard.")
         live_registration_panel()
                 
