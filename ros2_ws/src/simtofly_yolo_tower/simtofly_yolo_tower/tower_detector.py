@@ -260,6 +260,12 @@ class TowerDetector(Node):
             'image_height': int(frame.shape[0]),
             'count': len(detections),
             'detections': detections,
+            # Publish the complete model class map so the dashboard can offer
+            # a correct class-ID selector without hard-coding model metadata.
+            'class_names': {
+                str(class_id): class_name
+                for class_id, class_name in self.name_by_id.items()
+            },
             'enabled_classes': self._enabled_names(),
         }
 
