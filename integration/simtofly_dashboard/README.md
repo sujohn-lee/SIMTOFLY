@@ -22,7 +22,7 @@ ros2 run simtofly_control_gui control_gui_legacy
 
 ## v0.4.0 RGB-to-thermal workflow
 
-1. RGB camera frames are processed by the existing `simtofly_yolo_tower` node.
+1. RGB camera frames are handed off quickly by the `simtofly_yolo_tower` subscription callback to a separate latest-frame-only YOLO inference worker. New frames replace pending frames while inference is busy, preventing an unbounded stale-frame backlog.
 2. The YOLO node publishes detections with the original RGB capture timestamp and image dimensions.
 3. The dashboard maps each YOLO bounding box into thermal-image coordinates using six manual parameters.
 4. The dashboard extracts that ROI from the latest received native Gazebo L16 thermal frame.
