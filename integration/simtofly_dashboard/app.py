@@ -494,10 +494,34 @@ if page=="Integration":
 
 elif page=="Tower Detection":
     st.header("Tower Detection & Thermal Diagnosis")
-    t1,t2,t3,t4=st.tabs(["ROS live detector","RGB file inference","Thermal diagnosis","RGB → Thermal Registration"])
+    t1,t2,t3=st.tabs(["ROS live detector","Thermal diagnosis","RGB → Thermal Registration"])
     with t1:
         c=st.columns(3); conf=c[0].slider("Confidence",.05,.95,.35,.05); size=c[1].selectbox("Image size",[320,480,640,800,1024],2); allc=c[2].checkbox("Publish all classes",True)
-        model=st.text_input("Required YOLO model path (.pt)"); classes=st.text_input("Enabled classes","Tower,Insulator,Conductor")
+        uploaded_model=st.file_uploader("Upload YOLO model (.pt)",type=["pt"],key="live_yolo_model_upload")
+        model_dir=Path.home()/".ros/simtofly_dashboard/models"
+        if uploaded_model is not None:
+            try:
+                import hashlib
+                model_dir.mkdir(parents=True,exist_ok=True)
+                safe_name=Path(uploaded_model.name).name
+                if not safe_name.lower().endswith(".pt"):
+                    raise ValueError("Only .pt model files are supported.")
+                model_target=model_dir/safe_name
+                model_bytes=uploaded_model.getvalue()
+                digest=hashlib.sha256(model_bytes).hexdigest()
+                if st.session_state.get("live_yolo_model_digest")!=digest or not model_target.exists():
+                    temporary_target=model_target.with_suffix(model_target.suffix+".uploading")
+                    temporary_target.write_bytes(model_bytes)
+                    temporary_target.replace(model_target)
+                    st.session_state["live_yolo_model_digest"]=digest
+                st.session_state["live_yolo_model_path"]=str(model_target)
+                st.success(f"YOLO model saved: {model_target}")
+            except Exception as upload_error:
+                st.error(f"Model upload failed: {type(upload_error).__name__}: {upload_error}")
+        if "live_yolo_model_path" not in st.session_state:
+            st.session_state["live_yolo_model_path"]=""
+        model=st.text_input("Required YOLO model path (.pt)",key="live_yolo_model_path",help="Upload a .pt file above or enter an existing absolute path on this Ubuntu machine.")
+        classes=st.text_input("Enabled classes","Tower,Insulator,Conductor")
         if st.button("Start tower detector",type="primary",disabled=(camera_source!=CAMERA_GAZEBO)):
             if not model.strip():
                 st.error("Enter the absolute path to the YOLO .pt weights. No model weights are bundled in this branch.")
@@ -524,18 +548,6 @@ elif page=="Tower Detection":
             st.success(f"Snapshot saved: {target}")
         st.caption("Launch defaults enable Tower and Insulator. Verify model metadata before enabling other classes.")
     with t2:
-        image=st.file_uploader("RGB image",["png","jpg","jpeg"],key="rgb_image"); weights=st.file_uploader("Ultralytics model (.pt)",["pt"],key="rgb_weights"); confidence=st.slider("Confidence",.05,.95,.5,.05,key="rgb_conf")
-        if image and weights and st.button("Run RGB inference"):
-            try:
-                import cv2,numpy as np
-                from simtofly_thermal_diagnosis.detection.yolo_detector import YOLODetector
-                with tempfile.NamedTemporaryFile(suffix=".pt") as f:
-                    f.write(weights.getvalue()); f.flush(); det=YOLODetector(f.name,confidence)
-                    bgr=cv2.imdecode(np.frombuffer(image.getvalue(),np.uint8),cv2.IMREAD_COLOR); annotated,items=det.detect(bgr)
-                    st.image(annotated); st.json(items); event("offline_yolo",detections=items)
-            except Exception as e: st.error(f"{type(e).__name__}: {e}")
-        elif bool(image)!=bool(weights): st.info("Upload both image and model.")
-    with t3:
         source=("Live RGB + TC001 cameras" if camera_source==CAMERA_PHYSICAL else "Upload temperature_frame.npy")
         st.caption("Camera Source: "+camera_source)
         threshold=st.number_input("Hotspot threshold °C",28.0,step=.5); area=st.number_input("Minimum area pixels",1,10000,4); warn=st.number_input("Warning delta °C",5.0,step=.5); critical=st.number_input("Critical delta °C",10.0,step=.5)
@@ -641,7 +653,7 @@ elif page=="Tower Detection":
                         st.error(f"Live camera read/analysis failed: {type(e).__name__}: {e}")
                 live_thermal_panel()
 
-    with t4:
+    with t3:
         st.subheader("Manual RGB → Thermal coordinate transformation")
         st.caption("Gazebo live fusion test. The six controls are empirical alignment parameters, not camera calibration values.")
         if "_registration_profiles" not in st.session_state:
