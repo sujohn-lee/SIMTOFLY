@@ -821,9 +821,29 @@ elif page=="Tower Detection":
                                     roi_max_c=float(np.max(roi))
                                     component_label=str(detection.get("class_name","object"))
                                     temperature_label=f"{component_label}: {roi_max_c:.1f} C"
-                                    label_y=max(18,y1-7)
-                                    cv2.putText(thermal_bgr,temperature_label,(x1,label_y),cv2.FONT_HERSHEY_SIMPLEX,0.48,(255,255,255),2,cv2.LINE_AA)
-                                    cv2.putText(thermal_bgr,temperature_label,(x1,label_y),cv2.FONT_HERSHEY_SIMPLEX,0.48,(0,0,0),1,cv2.LINE_AA)
+                                    font=cv2.FONT_HERSHEY_SIMPLEX
+                                    font_scale=0.48
+                                    text_thickness=1
+                                    (text_width,text_height),baseline=cv2.getTextSize(
+                                        temperature_label,font,font_scale,text_thickness
+                                    )
+                                    pad=4
+                                    label_x=max(0,min(x1,thermal_bgr.shape[1]-text_width-2*pad))
+                                    label_bottom=max(text_height+2*pad,min(y1-3,thermal_bgr.shape[0]-baseline-pad))
+                                    label_top=label_bottom-text_height-baseline-2*pad
+                                    cv2.rectangle(
+                                        thermal_bgr,
+                                        (label_x,label_top),
+                                        (label_x+text_width+2*pad,label_bottom),
+                                        (20,20,20),
+                                        cv2.FILLED
+                                    )
+                                    cv2.putText(
+                                        thermal_bgr,temperature_label,
+                                        (label_x+pad,label_bottom-baseline-pad),
+                                        font,font_scale,(255,255,255),
+                                        text_thickness,cv2.LINE_AA
+                                    )
                                     hot=[]
                                     for h,d in zip(analysis.hotspots,analysis.diagnoses):
                                         hx,hy,hw,hh=h.bbox_xywh
