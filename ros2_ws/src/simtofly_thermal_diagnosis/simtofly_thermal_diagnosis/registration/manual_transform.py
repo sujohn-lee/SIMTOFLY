@@ -52,9 +52,9 @@ def transform_bbox_xyxy(
 
     mapped = []
     for rgb_x, rgb_y in ((x1, y1), (x2, y1), (x2, y2), (x1, y2)):
-        # Pixel-center-aware resize mapping between image dimensions.
-        tx = (rgb_x + 0.5) * thermal_w / rgb_w - 0.5
-        ty = (rgb_y + 0.5) * thermal_h / rgb_h - 0.5
+        # YOLO bbox values describe image edges, so use edge-coordinate scaling.
+        tx = rgb_x * thermal_w / rgb_w
+        ty = rgb_y * thermal_h / rgb_h
         tx = center_x + (tx - center_x) * float(scale_x)
         ty = center_y + (ty - center_y) * float(scale_y)
         rx, ry = tx - center_x, ty - center_y
